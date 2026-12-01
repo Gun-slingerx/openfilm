@@ -1,5 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+test('document switches reuse a native tab and retarget its stable project identity', () => {
+  const tabs = createTabs();
+  const a = tabs.open({ projectId: 'A' });
+  assert.equal(tabs.document(a.id, 'A-timeline-2'), true);
+  assert.equal(tabs.get(a.id).projectId, 'A-timeline-2');
+  assert.equal(tabs.list().length, 1);
+  assert.equal(tabs.saved().tabs[0].projectId, 'A-timeline-2');
+  tabs.open({ projectId: 'B' });
+  assert.equal(tabs.document(a.id, 'B'), false, 'do not duplicate another native tab');
+});
 import { createTabs, projectGone } from './tabs.mjs';
 
 const ids = () => { let n = 0; return () => `t${++n}`; };

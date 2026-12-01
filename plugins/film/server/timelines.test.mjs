@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createExports, projectFiles } from './exports.mjs';
+import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
+import { filmHtml } from '../lib/film-doc.mjs';
+import { createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
+import { previewKey } from './preview-cache.mjs';
+import { listFiles } from 'openfilm/kernel/server/files';
+import { bringClip } from './saved-clips.mjs';
+
+async function project(t, film = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.mp4', time: [0, 2] }] }] }) {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-timelines-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'film.html'), filmHtml(film));
+  return root;
+}
+
+test('legacy listing does not write or migrate any file', async (t) => {
+  const root = await project(t);
+  assert.equal((await readTimelines(root)).timelines[0].id, 'main');
+  assert.deepEqual(await readdir(root), ['film.html']);
+});
+
+test('independent edits cannot change the original document; stable internal scope', async (t) => {
+  const root = await project(t);
+  const before = await readFile(join(root, 'film.html'), 'utf8');
+  const { created } = await createTimeline(root, { revision: 0, name: 'B' });
+  const b = await readTimeline(root, created.id);
+  await editTimeline(root, created.id, b.rev, [{ op: 'insert', clip: { src: '../../assets/b.mp4', id: 'b' } }]);
+  assert.equal((await readTimeline(root, created.id)).value.tracks[0].clips[0].id, 'b');
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before);
+  assert.deepEqual(await timelineOwner(await timelineRoot(root, created.id)), { root, id: created.id });
+});
+
+test('duplicate shares media and copies mutable captions; duplicate of duplicate rebases correctly', async (t) => {
+  const root = await project(t, { stage: { w: 1080, h: 1920 }, tracks: [
+    { clips: [{ id: 'a', src: 'assets/a.mp4', time: [0, 2] }] },
+    { clips: [], captions: { src: 'captions/a.vtt' } },
+  ] });
+  await mkdir(join(root, 'captions'));
+  await writeFile(join(root, 'captions/a.vtt'), 'WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n');
+  const first = await createTimeline(root, { revision: 0, name: 'B', from: 'main' });
+  const second = await createTimeline(root, { revision: 1, name: 'C', from: first.created.id });
+  const c = await readTimeline(root, second.created.id);
+  assert.equal(c.value.tracks[0].clips[0].src, '../../assets/a.mp4');
+  const cap = join(await timelineRoot(root, second.created.id), c.value.tracks[1].captions.src);
+  await writeFile(cap, 'changed');
+  assert.match(await readFile(join(root, 'captions/a.vtt'), 'utf8'), /Hello/);
+  assert.equal((await readTimeline(root, first.created.id)).value.stage.w, 1080);
+});
+
+test('stale concurrent creates cannot lose a timeline', async (t) => {
+  const root = await project(t);
+  const results = await Promise.allSettled(['A', 'B'].map((name) => createTimeline(root, { revision: 0, name })));
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal((await readTimelines(root)).timelines.length, 2);
+});
+
+test('delete stops delayed edits, supports restore and never deletes source media', async (t) => {
+  const root = await project(t);
+  await assert.rejects(updateTimeline(root, 'main', { revision: 0, deleted: true }), /at least one/);
+  const made = await createTimeline(root, { revision: 0, name: 'B', from: 'main' });
+  const read = await readTimeline(root, made.created.id);
+  await updateTimeline(root, made.created.id, { revision: 1, deleted: true });
+  await assert.rejects(editTimeline(root, made.created.id, read.rev, []), /No such timeline/);
+  await updateTimeline(root, made.created.id, { revision: 2, deleted: false });
+  assert.equal((await readTimeline(root, made.created.id)).rev, read.rev);
+  assert.ok(await readFile(join(root, 'film.html')));
+});
+
+test('invalid identifiers and corrupted metadata are refused, never reset silently', async (t) => {
+  const root = await project(t);
+  await assert.rejects(timelineRoot(root, '../outside'), /Invalid timeline/);
+  await mkdir(join(root, '.openfilm'));
+  await writeFile(join(root, '.openfilm/timelines.json'), '{broken');
+  await assert.rejects(createTimeline(root, { revision: 0, name: 'B' }), /cannot be read/);
+  assert.equal(await readFile(join(root, '.openfilm/timelines.json'), 'utf8'), '{broken');
+});
+
+test('symlinked storage cannot redirect writes outside a project', async (t) => {
+  const root = await project(t);
+  const outside = await mkdtemp(join(tmpdir(), 'openfilm-outside-'));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await symlink(outside, join(root, 'timelines'));
+  await assert.rejects(createTimeline(root, { revision: 0, name: 'B' }), /symbolic link/);
+  assert.deepEqual(await readdir(outside), []);
+});
+
+test('shared media are listed and pasted by reference, including media imported in a timeline', async (t) => {
+  const root = await project(t);
+  await mkdir(join(root, 'assets'));
+  await writeFile(join(root, 'assets/a.mp4'), 'source');
+  const { created } = await createTimeline(root, { revision: 0, name: 'B', from: 'main' });
+  const child = await timelineRoot(root, created.id);
+  await mkdir(join(child, 'assets'));
+  await writeFile(join(child, 'assets/b.mp4'), 'another source');
+  assert.ok((await listFiles(child)).files.some((f) => f.path === '../../assets/a.mp4'));
+  assert.ok((await listFiles(root)).files.some((f) => f.path === `timelines/${created.id}/assets/b.mp4`));
+  const pasted = await bringClip(child, root, { src: 'assets/a.mp4' }, 'Main');
+  assert.equal(pasted.clip.src, '../../assets/a.mp4');
+  assert.ok(!(await readdir(child)).includes('pasted'));
+});
+
+test('another timeline edit preserves preview cache while shared source changes invalidate it', async (t) => {
+  const root = await project(t);
+  await mkdir(join(root, 'assets'));
+  await writeFile(join(root, 'assets/a.mp4'), 'source');
+  const b = (await createTimeline(root, { revision: 0, name: 'B', from: 'main' })).created.id;
+  const c = (await createTimeline(root, { revision: 1, name: 'C', from: 'main' })).created.id;
+  const child = await timelineRoot(root, b);
+  const before = previewKey(child, 0, 1, 30, 540);
+  const target = await readTimeline(root, c);
+  await editTimeline(root, c, target.rev, [{ op: 'set', clip: 'a', field: 'at', value: 1 }]);
+  assert.equal(previewKey(child, 0, 1, 30, 540), before);
+  await writeFile(join(root, 'assets/a.mp4'), 'source changed');
+  assert.notEqual(previewKey(child, 0, 1, 30, 540), before);
+});
+
+
+test('a nested timeline exports shared sources and freezes its own queued revision', { timeout: 60_000 }, async (t) => {
+  const root = await project(t, { stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'red', src: 'red.html', time: [0, 0.3] }] }] });
+  await writeFile(join(root, 'red.html'), '<body style="background:red"><script>window.film={duration:1,frame(){}}</script>');
+  const id = (await createTimeline(root, { revision: 0, name: 'Export', from: 'main' })).created.id;
+  const child = await timelineRoot(root, id);
+  const previous = process.env.OPENFILM_EXPORTS;
+  process.env.OPENFILM_EXPORTS = join(root, 'out');
+  const queue = createExports();
+  t.after(async () => { await queue.stopAll(); if (previous === undefined) delete process.env.OPENFILM_EXPORTS; else process.env.OPENFILM_EXPORTS = previous; });
+  const film = await readTimeline(root, id);
+  const [job] = queue.startAll({ id: 'child', path: child, name: 'Timeline export' }, { filmRev: film.rev, jobs: [{ kind: 'video', fps: 10, hardware: false }] });
+  await editTimeline(root, id, film.rev, [{ op: 'remove', clip: 'red' }]);
+  let done;
+  for (const end = Date.now() + 45_000; Date.now() < end;) {
+    done = queue.list('child').find((entry) => entry.id === job.id);
+    if (['done', 'failed', 'cancelled'].includes(done.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(done.status, 'done', done.error);
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', done.out, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(pixels[0] > 230 && pixels[1] < 30 && pixels[2] < 30, 'queued child still exports the red source');
+});
+
+test('parent and timeline reuse the same video proxy instead of encoding twice', { timeout: 45_000 }, async (t) => {
+  const root = await project(t);
+  await mkdir(join(root, 'assets'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=2560x1440:rate=10:duration=0.3', '-pix_fmt', 'yuv420p', join(root, 'assets/a.mp4')]);
+  const id = (await createTimeline(root, { revision: 0, name: 'B', from: 'main' })).created.id;
+  const child = await timelineRoot(root, id);
+  for (const end = Date.now() + 30_000; Date.now() < end;) {
+    const states = await ensureProxies(root, ['assets/a.mp4'], 540);
+    if (states['assets/a.mp4']?.state === 'ready') break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const original = readyProxy(root, 'assets/a.mp4', 540);
+  assert.ok(original);
+  assert.equal(readyProxy(child, '../../assets/a.mp4', 540), original);
+  const states = await ensureProxies(child, ['../../assets/a.mp4'], 540);
+  assert.equal(states['../../assets/a.mp4'].state, 'ready');
+});
+
+
+test('project bundles retain timeline settings and recovery index but exclude derived caches', async (t) => {
+  const root = await project(t);
+  const id = (await createTimeline(root, { revision: 0, name: 'B', from: 'main' })).created.id;
+  const child = await timelineRoot(root, id);
+  await mkdir(join(child, '.openfilm/cache'), { recursive: true });
+  await writeFile(join(child, '.openfilm/cache/large.mp4'), 'rebuildable');
+  await writeFile(join(child, '.openfilm/settings.json'), '{"fps":25}');
+  const files = (await projectFiles(root, [])).map((file) => file.name);
+  assert.ok(files.includes('.openfilm/timelines.json'));
+  assert.ok(files.includes(`timelines/${id}/.openfilm/settings.json`));
+  assert.ok(!files.some((name) => name.includes('/cache/')));
+});

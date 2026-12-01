@@ -495,6 +495,13 @@ export async function projectFiles(root, parts, skip) {
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const name = rel ? `${rel}/${entry.name}` : entry.name;
       const path = join(dir, entry.name);
+      if (entry.name === TOOL_DIR && /^timelines\/tl-[a-f0-9]{32}$/.test(rel)) {
+        // Nested timeline settings travel with the project, but not its proxy/render
+        // caches, logs or conversation state unless explicitly requested.
+        files.push(...filesOf(dir, projectShares()).map((file) => ({ ...file, name: `${rel}/${file.name}` })));
+        for (const part of parts) await walk(join(path, part), `${rel}/${TOOL_DIR}/${part}`);
+        continue;
+      }
       if (NOT_THE_PROJECT.has(entry.name) || (!rel && entry.name === TOOL_DIR) || path === skip) continue;
       const info = await stat(path).catch(() => null);
       if (info?.isDirectory() && !entry.isSymbolicLink()) await walk(path, name);

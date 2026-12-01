@@ -100,12 +100,12 @@ export async function render(args, opts = {}) {
      project's film, so a page of it is refused */
   if (opts.subtitles) {
     const loc = locate(target);
-    const own = existsSync(join(loc.root, FILM_FILE)) ? FILM_FILE : 'index.html';
-    if (decodeURI(loc.entry) !== own) throw new UsageError(`--subtitles burns the subtitles into the project's film: render the project's folder, not ${decodeURI(loc.entry)}`);
+    const own = existsSync(join(loc.dir, FILM_FILE)) ? FILM_FILE : 'index.html';
+    if (basename(decodeURI(loc.entry)) !== own) throw new UsageError(`--subtitles burns the subtitles into the project's film: render the project's folder, not ${decodeURI(loc.entry)}`);
     const { subtitlesForExport } = await import('../server/captions.mjs');
     /* a film with caption tracks has its subtitles in its picture already: rendered as it is */
-    if ((await subtitlesForExport(loc.root)).tracks) return await render(args, { ...opts, subtitles: false });
-    const burn = await burned(loc.root, { burnSubtitles: true }, subtitlesForExport, !!opts.alpha);
+    if ((await subtitlesForExport(loc.dir)).tracks) return await render(args, { ...opts, subtitles: false });
+    const burn = await burned(loc.dir, { burnSubtitles: true }, subtitlesForExport, !!opts.alpha);
     if (!burn) throw new UsageError('--subtitles: the film has no subtitles to burn in');
     try {
       return await render([burn.dir, ...(range ? [`${range[0]}-${range[1]}`] : [])], { ...opts, subtitles: false, root: loc.root, nameAs: { dir: loc.dir, name: loc.name } });
@@ -194,7 +194,7 @@ export async function render(args, opts = {}) {
   };
   const film = isFilm ? entry : opts.root ? FILM_FILE : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
-  const source = film === FILM_FILE ? { timeline: opts.timeline, renderRanges } : undefined;
+  const source = isFilm ? { timeline: opts.timeline, renderRanges } : undefined;
   /* the film's videos graded by LUTs (SPEC.md --of-lut) get their graded copies, the ones the preview plays (a master
      export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
@@ -314,7 +314,7 @@ export async function render(args, opts = {}) {
      for a stage that one plain video fills, and is what is left when nothing is composed. Decided before any frame is
      drawn, from the film and a frame of each way it composes a clip drawn both ways */
   const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
-    ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === FILM_FILE ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
+    ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: isFilm ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
       graded: (file, luts, time) => {
         const range = gradeRange(time);

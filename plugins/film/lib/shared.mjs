@@ -8,7 +8,7 @@ import { fileOf } from 'openfilm/kernel/media-links';
 
 /* where an address the film asks for lives on disk (media-links.mjs), as what reads a film imports it from here */
 export { fileOf };
-import { projectAround } from 'openfilm/kernel/project-folder';
+import { projectAround, outerProject } from 'openfilm/kernel/project-folder';
 import { Bus, RATE, clipChain } from 'openfilm/kernel/sound-engine';
 import { renderSound } from 'openfilm/kernel/sound-render';
 import {
@@ -47,7 +47,7 @@ export function locate(target = '.', base = undefined) {
       : `${target}: no ${FILM_FILE} here or above, and no index.html ('openfilm open' makes a project)`);
   }
   const dir = dirname(file);
-  const root = base !== undefined && file.startsWith(resolve(base) + sep) ? resolve(base) : projectOf(dir);
+  const root = base !== undefined && file.startsWith(resolve(base) + sep) ? resolve(base) : outerProject(projectOf(dir));
   const entry = relative(root, file).split(sep).join('/');
   const name = basename(file) === 'index.html' || basename(file) === FILM_FILE ? basename(dir) : basename(file).replace(/\.html?$/i, '');
   return { root, entry: encodeURI(entry), dir, name, isFilm: basename(file) === FILM_FILE };
@@ -97,9 +97,9 @@ export async function open(target, opts = {}) {
   const dir = resolve(target);
   const base = resolve(opts.root ?? target);
   const loc = opts.timeline !== undefined && dir === base
-    ? { root: base, entry: FILM_FILE, dir: base, name: basename(base), isFilm: true }
+    ? { root: outerProject(base), entry: relative(outerProject(base), join(base, FILM_FILE)).split(sep).join('/'), dir: base, name: basename(base), isFilm: true }
     : locate(target, opts.root);
-  const timeline = loc.entry === FILM_FILE ? opts.timeline : undefined;
+  const timeline = loc.isFilm ? opts.timeline : undefined;
   /* an edit is read before anything opens: its problems, every one, at once */
   if (loc.isFilm) {
     const { problems } = readFilmFile(timeline ?? readFileSync(join(loc.dir, FILM_FILE), 'utf8'));
@@ -113,6 +113,7 @@ export async function open(target, opts = {}) {
   let keyOf = null;
   const site = await serve(loc.root, {
     timeline: opts.timeline,
+    timelineFile: decodeURI(loc.entry),
     renderRanges: opts.renderRanges,
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('of-grade') ?? '') ?? copies.get(file) ?? null,
     missed: opts.missed,
@@ -130,12 +131,12 @@ export async function open(target, opts = {}) {
       const { browserCopies, gradedCopies, gradeKey, gradeRange, sweepSeek } = await import('openfilm/kernel/seekable');
       const { filmGrades, filmVideos } = await import('./film-videos.mjs');
       keyOf = { key: gradeKey, range: gradeRange };
-      const files = Array.isArray(opts.playable) ? opts.playable : loc.isFilm ? filmVideos(loc.root, loc.entry, { timeline, renderRanges: loc.entry === FILM_FILE ? opts.renderRanges : undefined }) : [];
+      const files = Array.isArray(opts.playable) ? opts.playable : loc.isFilm ? filmVideos(loc.root, loc.entry, { timeline, renderRanges: loc.isFilm ? opts.renderRanges : undefined }) : [];
       for (const [file, copy] of await browserCopies(browser, site.url, loc.root, files, { signal: opts.signal })) copies.set(file, copy);
       /* the film's videos graded by LUTs, as the preview and an export show them (the project's film, for a page drawn
          around it, as a render's) */
       const film = loc.isFilm ? loc.entry : opts.root ? FILM_FILE : null;
-      const options = film === FILM_FILE ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
+      const options = loc.isFilm ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
       if (film) for (const [key, copy] of await gradedCopies(filmGrades(loc.root, film, options), loc.root, { signal: opts.signal })) graded.set(key, copy);
       /* the copies shown here are said to be used: the ones no one used for a month go (once a day) */
       await sweepSeek(loc.root);

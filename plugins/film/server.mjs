@@ -63,6 +63,9 @@ import {
 } from 'openfilm/plugin-server';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { designedCoverFrame } from './server/pageframes.mjs';
+import { timelineRoutes } from './server/timeline-routes.mjs';
+import { timelineOwner, readTimelines, timelineRoot, editTimeline } from './server/timelines.mjs';
+import { readDocumentView, writeDocumentView } from './server/document-view.mjs';
 
 export { history } from './history.mjs';
 export { watch } from './watch.mjs';
@@ -268,11 +271,19 @@ export async function close() {
  * @param {string} root @param {{ folder: string }} context
  */
 export async function opened(root, { folder }) {
+  const owner = await timelineOwner(root, true);
+  const index = await readTimelines(owner.root);
+  if (index.timelines.find((entry) => entry.id === owner.id)?.deleted) {
+    const next = index.timelines.find((entry) => !entry.deleted);
+    if (!next) throw new HttpError(409, 'No live timeline');
+    const target = await openProject(await timelineRoot(owner.root, next.id), { create: false });
+    return { timelineRedirect: target.id, text: '', rev: '', value: null, doc: null, problems: [] };
+  }
   const film = await settleProjectFilm(root);
   if (film.doc?.tracks.some((t) => t.clips.length)) warmFilmPoster(root, folder);
   const outer = await outerOf(root);
   const missing = !statSync(join(root, FILM_FILE), { throwIfNoEntry: false })?.isFile();
-  return { ...film, ...(missing ? { filmMissing: true } : {}), ...(outer ? { outer } : {}) };
+  return { ...film, viewState: await readDocumentView(root), ...(missing ? { filmMissing: true } : {}), ...(outer ? { outer } : {}) };
 }
 
 /** The project a compound clip's or a cover's film (its folder `path`) is part of, the one right around it; null for one that is none's. @param {string} path */
@@ -280,8 +291,12 @@ async function outerOf(path) {
   if (compoundOuter(path) === resolve(path)) return null;
   const around = dirname(dirname(resolve(path)));
   const found = await openProject(around, { create: false }).catch(() => null);
-  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : 'part';
-  return found ? { id: found.id, name: found.name ?? basename(around), folder: basename(resolve(path)), kind } : null;
+  const kind = basename(dirname(resolve(path))) === COVERS ? 'cover' : basename(dirname(resolve(path))) === 'timelines' ? 'timeline' : 'part';
+  let folder = basename(resolve(path));
+  if (basename(dirname(resolve(path))) === 'timelines') {
+    folder = (await readTimelines(around)).timelines.find((entry) => entry.id === folder)?.name ?? folder;
+  }
+  return found ? { id: found.id, name: found.name ?? basename(around), folder, kind } : null;
 }
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -294,7 +309,11 @@ const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** @param {import('openfilm/plugin-server').PluginStudio} studio @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
 export default (studio) => {
-  const root = async (/** @type {string} */ id) => (await studio.project(id)).path;
+  const root = async (/** @type {string} */ id) => {
+    const at = (await studio.project(id)).path;
+    await timelineOwner(at);
+    return at;
+  };
   /** A cover's route: its refusals (covers.mjs CoverFilmError) as the HTTP errors they are. */
   const cover = (/** @type {(at: string, ask: CoverAsk, id: string) => Promise<unknown>} */ answer) =>
     /** @type {import('openfilm/plugin-server').PluginHandler} */ (async ({ req, params }) => {
@@ -335,6 +354,8 @@ export default (studio) => {
       : ask);
   };
   return {
+    ...timelineRoutes(studio),
+    'PUT /projects/:project/document-view': async ({ params, req }) => ({ view: await writeDocumentView(await root(params.project), await studio.readJson(req)) }),
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */
     'GET /projects/:project/exports': async ({ params, url }) => {
@@ -507,7 +528,8 @@ export default (studio) => {
       const at = await root(params.project);
       const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('./lib/film-core.mjs').Op[], undo?: boolean }} */ (await studio.readJson(req));
       try {
-        return await editProjectFilm(at, base, ops ?? [], { undo: undo === true });
+        const owner = await timelineOwner(at);
+        return await editTimeline(owner.root, owner.id, base, ops ?? [], undo === true);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
         /* the person's view is out of date or the edit cannot be: the film as it is now goes with the reason */

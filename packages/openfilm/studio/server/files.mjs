@@ -58,7 +58,7 @@ export function inside(root, rel, how = {}) {
   const own = relative(root, abs).split(sep);
   /* on Windows a `:` in a name is a stream of it (`.openfilm::$INDEX_ALLOCATION` is the folder itself) */
   const streams = process.platform === 'win32' && parts.some((p) => p.includes(':'));
-  if (!back || !own[0] || parts[0] === '..' || isToolDir(parts[0]) || (own[0] !== '..' && isToolDir(own[0])) || streams
+  if (!back || !own[0] || parts[0] === '..' || parts.some(isToolDir) || (own[0] !== '..' && isToolDir(own[0])) || streams
     || /^[a-zA-Z]:/.test(clean) || clean.startsWith(sep)
     || !(onDiskInside(base, abs) || (how.read === true && readableLink(base, abs)))) {
     throw new FileError(`${rel} is not a path inside the project`);
@@ -264,6 +264,27 @@ export async function listFiles(root) {
   }
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
+  /* Timelines are documents in one project. Show shared source media without copying
+     it into every document, using the same parent-relative paths their films use. */
+  const outer = outerProject(root);
+  if (outer === resolve(root)) {
+    /* Media imported while editing a timeline remains shared without moving it or
+       copying it again. Do not descend into its editor state or preview caches. */
+    const children = await readdir(join(root, 'timelines'), { withFileTypes: true }).catch(() => []);
+    for (const child of children) if (child.isDirectory() && /^tl-[a-f0-9]{32}$/.test(child.name)) {
+      await walk(join(root, 'timelines', child.name, ASSETS), 0, true);
+    }
+  }
+  if (outer !== resolve(root) && basename(dirname(root)) === 'timelines') {
+    const shared = await listFiles(outer);
+    const prefix = posix(relative(root, outer));
+    const named = (/** @type {string} */ path) => `${prefix}/${path}`;
+    files.push(...shared.files.filter((file) => !resolve(outer, file.path).startsWith(`${resolve(root)}${sep}`)).map((file) => ({ ...file, path: named(file.path) })));
+    folders.push(...shared.folders.map(named));
+    made.push(...shared.made.map(named));
+    for (const [path, link] of Object.entries(shared.links)) links[named(path)] = link;
+    pages.push(...shared.pages.filter((page) => !page.path.startsWith('timelines/')).map((page) => ({ ...page, path: named(page.path) })));
+  }
   const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
   return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links };
 }

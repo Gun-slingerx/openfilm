@@ -29,7 +29,8 @@ export function App() {
   /* the app's tabs, when Studio is a tab of an app's window */
   const tabs = studioHost?.tabs ?? null;
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
-  const [path, setPath] = useState(location.pathname);
+  const [route, setRoute] = useState(() => ({ path: location.pathname, workspace: history.state?.workspace as string | undefined }));
+  const path = route.path;
 
   /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
   useEffect(() => { sourcesApi.preload(); }, []);
@@ -45,7 +46,7 @@ export function App() {
   const id = projectIn(path);
 
   useEffect(() => {
-    const onPop = () => setPath(location.pathname);
+    const onPop = () => setRoute({ path: location.pathname, workspace: history.state?.workspace as string | undefined });
     window.addEventListener('popstate', onPop);
     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
     const stop = listen('events', (event) => {
@@ -72,7 +73,7 @@ export function App() {
     return () => { alive = false; setNone(false); };
   }, [id]);
 
-  const page = id ? <ProjectPage key={id} projectId={id} />
+  const page = id ? <ProjectPage key={route.workspace ?? id} projectId={id} />
     : tabs ? <DesktopHome />
     : !none ? <BrandLoadingScreen labelKey="projects.opening" />
       : (

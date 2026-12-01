@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeF
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
+import { catalogListing, editAssets } from './asset-library.mjs';
 import { bringIn } from './files.mjs';
 import { scanProject } from './media-index.mjs';
 import { placeOf, savedFiles, searchLibrary, takeByFingerprint } from './media-library.mjs';
@@ -85,4 +86,12 @@ test('a file of Mine used in a project comes in once, by its fingerprint; the pr
   assert.equal(await takeByFingerprint(await fingerprint(logo), into.path), 'assets/logo.png');
   assert.equal(await takeByFingerprint('f1-00000000000000000000000000000000', into.path), null);
   await scanProject(into.path);
+});
+
+test('saved audio can be found by its library tags in Studio and my-media', async () => {
+  media(join(lib, '剪映音效', '狼嚎.mp3'), 1);
+  const path = 'saved/剪映音效/狼嚎.mp3';
+  await editAssets({ paths: [path], tags: { add: ['动物'] } });
+  assert.deepEqual((await searchLibrary({ q: '动物', kind: 'audio' })).files.map(f => f.name), ['狼嚎.mp3']);
+  assert.deepEqual((await catalogListing('saved', '', '动物')).files.map(f => f.path), [path]);
 });

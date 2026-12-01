@@ -62,6 +62,7 @@ export type { FilmCaptions } from './lib/subtitles';
 const film = () => pluginApi('film');
 const p = (id: string) => `projects/${encodeURIComponent(id)}`;
 export const filmApi = {
+  saveView: (id: string, view: NonNullable<ProjectFilm['viewState']>) => film().put(`${p(id)}/document-view`, view),
   film: (id: string, signal?: AbortSignal) => projectCalls.read(id, signal) as Promise<ProjectFilm>,
   /** the film changed by ops from the revision `base` (`undo`: the edit puts back an earlier one: Studio keeps the
       person's edits over an agent's writes until then) */

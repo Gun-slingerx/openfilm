@@ -6,14 +6,15 @@
  * get names free there; a clip of another project brought in with what it loads. What a clip needs is read as the film
  * would read it (closure.mjs), from a film holding that clip alone.
  */
-import { posix, join } from 'node:path';
+import { posix, join, relative, resolve, sep } from 'node:path';
+import { outerProject } from 'openfilm/kernel/project-folder';
 import { animationsOf, withAnimations } from '../lib/clip-motion.mjs';
 import { FILM_FILE, filmHtml } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { STUDIO_STATE, filmClosure, folderView } from './closure.mjs';
 import { playedBy } from './compound.mjs';
 import { readProjectFilm } from './film.mjs';
-import { cleanName } from 'openfilm/kernel/server/files';
+import { cleanName, readable } from 'openfilm/kernel/server/files';
 import { LIBRARY, SavedError, bundleSizes, copyIn, keepBundle, libraryRel, placeName } from 'openfilm/kernel/server/saved';
 
 /** @typedef {import('openfilm/kernel/server/saved').SaveOptions} SaveOptions */
@@ -161,6 +162,12 @@ export async function fitTaken(root, taken) {
  */
 export async function bringClip(root, fromRoot, clip, name) {
   if (typeof clip?.src !== 'string' || !clip.src) throw new SavedError('a clip with its file, please', 400);
+  if (outerProject(root) === outerProject(fromRoot)) {
+    /* Sibling timelines already own the same sources. Keep one media file and only
+       rebase its reference; the pasted clip's edit fields are a separate value. */
+    readable(fromRoot, clip.src);
+    return { clip: { ...clip, src: relative(root, resolve(fromRoot, clip.src)).split(sep).join('/') } };
+  }
   const files = await clipFiles(fromRoot, clip);
   if (!files.includes(clip.src)) throw new SavedError('That clip’s file is not in its project any more.', 404);
   const base = `pasted/${placeName(cleanName(name) || 'project')}`;

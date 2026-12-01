@@ -161,7 +161,12 @@ export async function catalogListing(at = '', view = '', query = '') {
   const snapshot = catalog.snapshot ?? emptyListing();
   const sourceRoots = Object.keys(snapshot.links).filter(path => snapshot.folders.includes(path)).filter(path => !Object.keys(snapshot.links).some(parent => parent !== path && snapshot.folders.includes(parent) && beneath(path, parent)));
   const inScope = (/** @type {string} */ path) => query.trim() ? beneath(path, scope) : parentOf(path) === scope;
-  const named = (/** @type {string} */ path) => !query.trim() || path.split('/').at(-1)?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const needle = query.trim().toLocaleLowerCase();
+  const named = (/** @type {string} */ path) => {
+    if (!needle) return true;
+    const meta = catalog.items[path];
+    return [path.split('/').at(-1), ...(meta?.tags ?? []), meta?.note].some(word => word?.toLocaleLowerCase().includes(needle));
+  };
   let files = snapshot.files.filter(file => {
     if (view === 'computer' || view === 'recent') return true;
     if (all) return beneath(file.path, scope) && named(file.path);

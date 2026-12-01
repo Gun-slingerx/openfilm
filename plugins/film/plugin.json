@@ -14,11 +14,13 @@
       "library": true,
       "parts": [
         "parts/*",
-        "covers/*"
+        "covers/*",
+        "timelines/*"
       ],
       "shares": [
         ".openfilm/settings.json",
-        ".openfilm/subtitles.json"
+        ".openfilm/subtitles.json",
+        ".openfilm/timelines.json"
       ],
       "order": 0,
       "icon": "film",

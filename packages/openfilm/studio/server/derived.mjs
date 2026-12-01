@@ -12,7 +12,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { outerProject } from '../../src/project-folder.mjs';
 import { audioClips, audioDirection, knowAudioChannels, mix, soundIndex } from '../../src/media-tools.mjs';
 import { fileOf } from '../../src/media-links.mjs';
 import { hardwareDecoding } from '../../src/encoders.mjs';
@@ -71,18 +72,19 @@ async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[
 
 /** The cache key of a file at `rel` of this size and time (ms): it changes when the file does. */
 const keyOf = (/** @type {string} */ rel, /** @type {number} */ size, /** @type {number} */ mtimeMs) => createHash('sha1').update(`${rel}\0${size}\0${Math.round(mtimeMs)}`).digest('hex').slice(0, 20);
+const sharedPath = (/** @type {string} */ root, /** @type {string} */ rel) => relative(outerProject(root), resolve(root, rel)).split(sep).join('/');
 
 /** The file, and the cache key that changes when it does. */
 async function source(/** @type {string} */ root, /** @type {string} */ rel) {
   const abs = readable(root, rel);
   const info = await stat(abs).catch(() => null);
   if (!info?.isFile()) throw new MediaError(`${rel} is not there`, 404);
-  return { abs, key: keyOf(rel, info.size, info.mtimeMs) };
+  return { abs, key: keyOf(sharedPath(root, rel), info.size, info.mtimeMs) };
 }
 
 /** A cached result: the file in `.openfilm/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
 async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
-  const dir = join(root, TOOL_DIR, 'cache', kind);
+  const dir = join(outerProject(root), TOOL_DIR, 'cache', kind);
   const file = join(dir, name);
   if (existsSync(file)) return readFile(file);
   const bytes = await make();
@@ -142,7 +144,7 @@ export async function probe(root, rel) {
  * @returns {{ width?: number, height?: number, audio?: boolean, sounds?: number, duration?: number } | null}
  */
 export function probedBefore(root, rel, size, mtimeMs) {
-  try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
+  try { return JSON.parse(readFileSync(join(outerProject(root), TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(sharedPath(root, rel), size, mtimeMs))), 'utf8')); } catch { return null; }
 }
 
 /**
@@ -389,7 +391,7 @@ async function keyTimes(/** @type {string} */ abs) {
  */
 export async function strip(root, rel) {
   const { abs, key } = await source(root, rel);
-  const dir = join(root, TOOL_DIR, 'cache', 'strips');
+  const dir = join(outerProject(root), TOOL_DIR, 'cache', 'strips');
   const all = { picture: join(dir, `${key}.2.jpg`), list: join(dir, `${key}.2.json`) };
   const whole = await keptStrip(all.picture, all.list);
   if (whole) return { ...whole, part: 'all', closer: false };
@@ -416,7 +418,7 @@ export async function strip(root, rel) {
 /** Where a strip's picture is kept: of its key frames (`keys`), or all it will ever be; null when not made. */
 export async function stripPicture(/** @type {string} */ root, /** @type {string} */ rel, /** @type {'keys' | 'all'} */ part) {
   const { key } = await source(root, rel);
-  const picture = join(root, TOOL_DIR, 'cache', 'strips', `${key}.${part === 'keys' ? '2k' : '2'}.jpg`);
+  const picture = join(outerProject(root), TOOL_DIR, 'cache', 'strips', `${key}.${part === 'keys' ? '2k' : '2'}.jpg`);
   return existsSync(picture) ? picture : null;
 }
 
@@ -677,7 +679,7 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
   const { abs, key } = await source(root, rel);
   const index = soundIndex(stream);
   if (!reverse && !index && !copy && COMPACT.test(rel) && (await stat(abs)).size <= COMPACT_BYTES && await playsAsIs(root, rel)) return abs;
-  const out = join(root, TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}.m4a`);
+  const out = join(outerProject(root), TOOL_DIR, 'cache', 'audio', `${key}${index ? `.a${index}` : ''}${reverse ? `.reverse-${reverse.join('-')}` : ''}.m4a`);
   if (existsSync(out)) return out;
   let made = makingSound.get(out);
   if (!made) {
@@ -692,7 +694,7 @@ export async function soundOf(root, rel, stream = 1, reverse, { copy = false } =
       const codec = !reverse && stream.codec_name === 'aac' && channels <= 2 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', String(Math.min(2, channels))];
       const seek = reverse ? ['-ss', String(reverse[0]), '-t', String(reverse[1] - reverse[0])] : [];
       const filters = reverse ? ['-af', audioDirection({ from: reverse[0], to: reverse[1], reverse: true })] : [];
-      await mkdir(join(root, TOOL_DIR, 'cache', 'audio'), { recursive: true });
+      await mkdir(join(outerProject(root), TOOL_DIR, 'cache', 'audio'), { recursive: true });
       const part = `${out}.part`;
       try {
         await tool('ffmpeg', ['-v', 'error', '-nostdin', '-y', ...seek, '-i', abs, '-map', `0:a:${index}`, '-vn', '-sn', '-dn', ...filters, ...codec, '-f', 'mp4', part], SOUND_SLOTS);

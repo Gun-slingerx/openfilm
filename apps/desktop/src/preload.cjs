@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     show: (id) => ipcRenderer.invoke('desktop:tabs:show', { id }),
     close: (id) => ipcRenderer.invoke('desktop:tabs:close', { id }),
     open: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId }),
+    document: (projectId) => ipcRenderer.invoke('desktop:tabs:document', { projectId }),
     move: (id, index) => ipcRenderer.invoke('desktop:tabs:move', { id, index }),
     report: (state) => ipcRenderer.invoke('desktop:tabs:report', state ?? {}),
     gone: (projectIds) => ipcRenderer.invoke('desktop:tabs:gone', { projectIds }),

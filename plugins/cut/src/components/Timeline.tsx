@@ -92,6 +92,7 @@ import {
   type ContextMenuEntry, type ContextMenuItem,
 } from 'openfilm/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
+import { documentView, keepDocumentView, rememberDocumentView } from '../lib/document-session';
 import { toggleClipEdits } from '../lib/film-clip-edits';
 import type { PlaybackClock } from './LiveTime';
 import { MarkerGlyph } from './TimelineMarkers';
@@ -559,6 +560,8 @@ export interface TimelineHistory {
 }
 
 export interface TimelineProps {
+  /** Stable document scope; only lightweight viewport state is retained on unmount. */
+  documentId?: string;
   /** The pane height is owned by the workspace layout after it has been sized by the user. */
   keepMainOnResize?: boolean;
   /** The rows, top to bottom. Empty before the film has anything — the timeline is still there. */
@@ -987,6 +990,7 @@ function TimelineRangeBar({
  * `timeMs` changes every tick and gets through; the rows inside are memoized too so only the playhead moves.
  */
 export const Timeline = React.memo(function Timeline({
+  documentId,
   tracks: tracksIn,
   keepMainOnResize = false,
   blockMenuExtra,
@@ -1101,6 +1105,7 @@ export const Timeline = React.memo(function Timeline({
   }, [libraryIndex, language]);
   const keyHint = useKeyHint();
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const initialViewport = React.useRef(documentId ? { ...documentView(documentId) } : {});
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const toolbarRef = React.useRef<HTMLDivElement | null>(null);
   /* the head column and the ruler do not scroll themselves; the track area drives them (ruler horizontally, heads
@@ -1127,7 +1132,11 @@ export const Timeline = React.memo(function Timeline({
     if (next !== bandRef.current) { bandRef.current = next; setBand(next); }
   };
 
-  const [zoom, setZoom] = React.useState(ZOOM_DEFAULT);
+  const [zoom, setZoom] = React.useState(() => documentId ? documentView(documentId).zoom ?? ZOOM_DEFAULT : ZOOM_DEFAULT);
+  const keptView = React.useRef({ zoom, left: 0, top: 0 });
+  keptView.current = { zoom, left: view.left, top: scrollTopRef.current };
+  if (documentId) rememberDocumentView(documentId, keptView.current);
+  React.useEffect(() => () => { if (documentId) keepDocumentView(documentId, keptView.current); }, [documentId]);
   /* the switches (the main-track magnet, snapping and linkage); kept on this machine */
   const prefs = useTimelinePrefs();
   const snap = prefs.snap;
@@ -1229,6 +1238,9 @@ export const Timeline = React.memo(function Timeline({
   React.useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    const remembered = initialViewport.current;
+    el.scrollLeft = remembered.left ?? 0;
+    el.scrollTop = remembered.top ?? 0;
     const ro = new ResizeObserver(() => {
       setView((cur) => (cur.width === el.clientWidth && cur.height === el.clientHeight
         ? cur
@@ -1553,6 +1565,8 @@ export const Timeline = React.memo(function Timeline({
     if (!el) return;
     const left = el.scrollLeft;
     const top = el.scrollTop;
+    keptView.current = { ...keptView.current, left, top };
+    if (documentId) rememberDocumentView(documentId, { left, top });
     if (top !== scrollTopRef.current) {
       scrollTopRef.current = top;
       /* a transform, not a scroll of their own (that one repainted the heads on each step); from here only where the

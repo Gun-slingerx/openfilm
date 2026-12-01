@@ -1527,7 +1527,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          tabs, its sidebar's conversations and its agents still work in them */
       if (req.method === 'GET') {
         const readDesign = await projectCoverReader();
-        const listed = await listProjects({ listedOnly: url.searchParams.get('all') !== '1' });
+        const listed = await listProjects({ listedOnly: url.searchParams.get('all') !== '1', includeParts: url.searchParams.get('parts') === '1' });
         const projects = await Promise.all(listed.map(async (p) => {
           const cover = p.missing ? null : await readDesign(p.path).catch(() => null);
           return { ...p, ...(cover ? { coverVersion: cover.version } : {}), ...(agentIn(p.path) ? { working: true } : {}) };

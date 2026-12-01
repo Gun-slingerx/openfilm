@@ -277,7 +277,7 @@ function makeView(tabId) {
  * Every project Studio knows, those the person took off the projects list too (`?all=1`): a tab, the sidebar's
  * conversations and an agent's folder are a project's whether or not it is listed. Taken off the list is not gone.
  */
-const ALL_PROJECTS = '/api/projects?all=1';
+const ALL_PROJECTS = '/api/projects?all=1&parts=1';
 
 /** The page shown when no tab is open: Studio's projects (`/` with tabs). */
 const HOME = 'home';
@@ -1041,6 +1041,18 @@ async function start() {
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
   tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
+  tabHandle('desktop:tabs:document', async (self, { projectId }) => {
+    const tab = tabs?.get(self);
+    if (!tab || typeof projectId !== 'string') throw new Error('No editor document');
+    const before = await navigationProject(tab.projectId);
+    const after = await navigationProject(projectId);
+    const owner = (path) => path.replace(/[\\/]timelines[\\/]tl-[a-f0-9]{32}$/, '');
+    if (owner(before.path) !== owner(after.path)) throw new Error('Timeline belongs to another project');
+    await studioApi(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/timelines`);
+    if (!tabs.document(self, projectId)) throw new Error('Timeline is already open in another tab');
+    tellTabs();
+    return { ok: true };
+  });
   tabHandle('desktop:tabs:show', (_self, { id }) => { showTab(String(id)); return { ok: true }; });
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });

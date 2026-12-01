@@ -29,6 +29,7 @@ import {
 import { openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
+import { audioCategories } from '@/lib/jianying-audio';
 import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -173,7 +174,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /** in the Library: its head's 新建素材包 starts naming a new pack of the kind shown here (none for a kind that holds no files) */
   newPackRef?: React.MutableRefObject<(() => void) | null>;
   /** the media pane on the project's files or one of the person's folders (`mediaScope`), showing only `kinds` (null: all) */
-  media: (kinds: readonly ResourceKind[] | null) => React.ReactNode;
+  media: (kinds: readonly ResourceKind[] | null, category?: string) => React.ReactNode;
   /** the project's own media, or a place of the person's shelf (lib/library-places), by its `saved/` path */
   mediaScope: string;
   onMediaScope: (next: string) => void;
@@ -227,7 +228,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the community's packs and things the person added: in the library beside OpenFilm's own */
   const added = useLibraryAdded();
   /* the person's folders, the order of the side bar, OpenFilm's own packs taken out */
-  const { folders, order, hidden } = useLibraryPlaces();
+  const { ready: placesReady, folders, order, hidden } = useLibraryPlaces();
   /* the categories shown, in the person's order, the tabs of the plugins on among them */
   const arranged = useLibraryArrangement();
   const tabs = usePluginTabs(projectId);
@@ -568,7 +569,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const others = useOtherProjects(projectId, cat === 'media' && !browse && Boolean(projectId));
   /* the media's only: the projects once read stay read, and no other kind has them */
   const otherLines: Line[] = cat === 'media' && !browse ? (others ?? []).map((p): Line => ({ key: `other:${p.id}`, kind: 'view', name: p.name, icon: Folder })) : [];
-  const lines = [...head, ...libraryViews, ...minePacks, ...partLines, ...otherLines, ...movable];
+  const audioFolderName = cat === 'sound' ? '剪映音效' : cat === 'music' ? '剪映音乐' : null;
+  const audioFolder = folders.find(folder => folder.path === `${SAVED}/${audioFolderName}` && audioFolderName);
+  const [audioSelection, setAudioSelection] = React.useState<Record<string, string>>({});
+  const audioLine: Line | null = audioFolder ? { key: audioFolder.path, kind: 'view', name: audioFolder.name } : null;
+  const lines = [...head, ...(audioLine ? [audioLine] : []), ...libraryViews, ...minePacks, ...partLines, ...otherLines, ...movable];
   /* the parts a pack names (its 二级: pack.json's optional sections, each its things), by its line */
   type Part = { id: string; name: string; items: string[] };
   const partsOf = (line: Line): Part[] => {
@@ -585,7 +590,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ?? (cat === 'media' ? head[0] ?? packsShown[0] ?? minePacks[0] : lines.find((line) => line.kind === 'new') ?? movable.find((line) => line.kind === 'pack') ?? head[0])
     ?? NO_LINE;
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
-  const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
+  const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !((cat === 'media' || current.key === audioLine?.key) && group !== '');
   /* a namespace shown whole (or the text's looks or templates, OpenFilm's): no line in it lit */
   const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group.startsWith(SRC) || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
@@ -599,7 +604,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* in the Library: the pack picked last is gone (one of the person's own taken away): the first one picked instead,
      its things shown (not an empty page with nothing lit); only once the packs are known */
   const stale = browse && Boolean(picking) && !lines.some((line) => line.key === picking) && current !== NO_LINE
-    && Boolean(index) && (!(picking ?? '').startsWith(OWN_LINE) || ownPacksKnown());
+    && Boolean(index) && (!audioFolderName || placesReady) && (!(picking ?? '').startsWith(OWN_LINE) || ownPacksKnown());
   React.useEffect(() => { if (stale) pickLine(current); }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
   /* the side bar as namespaces (all but the media's): a box picks, or opens to the lines it holds */
   type RailNode = { key: string; name: string; on?: boolean; onPick?: () => void; line?: Line; children?: RailNode[]; grip?: boolean;
@@ -784,6 +789,15 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const railTop: RailNode[] = [
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
+    ...(audioLine && audioFolderName ? [{
+      ...ofLine(audioLine),
+      onPick: () => { setAudioSelection({ ...audioSelection, [audioLine.key]: '' }); pickLine(audioLine); },
+      children: ['', '收藏', ...audioCategories[audioFolderName]!].map(value => ({
+        key: audioLine.key + ':' + value, name: value || ('全部' + (cat === 'sound' ? '音效' : '音乐')),
+        on: lineOn(audioLine) && (audioSelection[audioLine.key] ?? '') === value,
+        onPick: () => { setAudioSelection({ ...audioSelection, [audioLine.key]: value }); pickLine(audioLine); },
+      })),
+    }] : []),
     ...(cat === 'media' && !browse && libraryLine ? [{ ...ofLine(libraryLine), name: t('assetDrawer.railLibrary') }] : []),
     ...(otherLines.length ? [{ key: OTHER_PROJECTS, name: t('assetDrawer.otherProjects'), children: otherLines.map(ofLine) }] : []),
     ...(generationCategory ? [generationNode] : []),
@@ -1163,7 +1177,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat), current.key === audioLine?.key ? audioSelection[current.key] : undefined)}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
             <>

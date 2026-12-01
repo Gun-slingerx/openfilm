@@ -18,7 +18,7 @@ import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type 
 import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
-import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
+import { documentShown, openDocument, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
 import { JUMP_FRAMES, loopBack, playStart, shuttleRate, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
@@ -93,6 +93,8 @@ import { SourcePreview } from './SourcePreview';
 import { ResourceInspector, type MadeProps } from './ResourceInspector';
 import { FilmInspector, type ManySpeed } from './FilmInspector';
 import { Timeline, timelineFitHeight, timelineMinimumHeight, type ClipLanes, type TimelineCommands, type TimelineHistory } from './Timeline';
+import { TimelineTabs } from './TimelineTabs';
+import { documentView, keepDocumentView, seedDocumentView } from '../lib/document-session';
 import { AddedTabs, type AddedTab } from './InspectorWorkspace';
 import { trackHeightsOf } from '../lib/track-heights';
 import { useEditorTools } from './use-editor-tools';
@@ -226,6 +228,10 @@ export function ProjectView({ projectId, onProject }: {
   } = useFrame(projectId);
   /* the project as the shell read it, with what the film library adds as it opens it (its `opened` hook: the film) */
   const loaded = loadedRead as ProjectFilm | null;
+  seedDocumentView(projectId, loaded?.viewState);
+  React.useEffect(() => {
+    if (loaded?.timelineRedirect) void openDocument(loaded.timelineRedirect).catch((e) => showToast(String(e)));
+  }, [loaded?.timelineRedirect, showToast]);
   const firstRead = firstReadRaw as ProjectFilm | null;
   const keyHint = useKeyHint();
   /* whether a workbench kept in a box of its own (the canvas) is shown over the cut */
@@ -361,9 +367,10 @@ export function ProjectView({ projectId, onProject }: {
   }, []);
   const [playing, setPlaying] = React.useState(false);
   const [preparingPlayback, setPreparingPlayback] = React.useState(false);
-  const [timeMs, setTimeMs] = React.useState(0);
+  const [timeMs, setTimeMs] = React.useState(() => documentView(projectId).timeMs ?? 0);
   const timeRef = React.useRef(0);
   timeRef.current = timeMs;
+  React.useEffect(() => () => keepDocumentView(projectId, { timeMs: timeRef.current }), [projectId]);
   const listeners = React.useRef(new Set<() => void>());
   /* where playback stops by itself (Play range: the range's end), ms; null: the film's end */
   const stopAtRef = React.useRef<number | null>(null);
@@ -477,6 +484,12 @@ export function ProjectView({ projectId, onProject }: {
     preview.current?.seek(pictureAt(t));
     for (const fn of listeners.current) fn();
   }, [pictureAt, startPlayback]);
+  const restoredPlayhead = React.useRef(false);
+  React.useEffect(() => {
+    if (!info || restoredPlayhead.current) return;
+    restoredPlayhead.current = true;
+    seek(documentView(projectId).timeMs ?? 0);
+  }, [info, projectId, seek]);
   /* ── J / K / L: the shuttle. 1×, 2× and 4× forward are the player's own (with sound); backwards, the picture alone
      is sought along at that rate, silent, as a scrub is (the player plays forward only, at most 4×) ── */
   const shuttleRateRef = React.useRef(0);
@@ -750,7 +763,10 @@ export function ProjectView({ projectId, onProject }: {
     .flatMap((tr) => tr.blocks.map((b) => b.clipId ?? b.id))), [timelineTracks]);
   const lockedSelectionRef = React.useRef(lockedSelection);
   lockedSelectionRef.current = lockedSelection;
-  const [storedSelectedKeys, writeSelectedKeys] = React.useState<readonly string[]>([]);
+  const [storedSelectedKeys, writeSelectedKeys] = React.useState<readonly string[]>(() => documentView(projectId).selected ?? []);
+  const rememberedSelection = React.useRef(storedSelectedKeys);
+  rememberedSelection.current = storedSelectedKeys;
+  React.useEffect(() => () => keepDocumentView(projectId, { selected: rememberedSelection.current }), [projectId]);
   const selectedKeys = React.useMemo(() => storedSelectedKeys.some((key) => lockedSelection.has(key))
     ? storedSelectedKeys.filter((key) => !lockedSelection.has(key)) : storedSelectedKeys, [lockedSelection, storedSelectedKeys]);
   const setSelectedKeys = React.useCallback((update: React.SetStateAction<readonly string[]>) => {
@@ -5093,7 +5109,7 @@ export function ProjectView({ projectId, onProject }: {
   /* The page is the shell's (shell/ProjectFrame), and so is its top bar (shell/top-bar). In the edit's own element are
      only the edit's panes; the edit's own dialogs, which lie over the page, are put into the shell's places from here. */
   /* the shell draws the loading screen, and why the project could not be read */
-  if (failure || !loaded) return null;
+  if (failure || !loaded || loaded.timelineRedirect) return null;
 
   const viewerReady = Boolean(info);
   return (
@@ -5261,10 +5277,10 @@ export function ProjectView({ projectId, onProject }: {
                           height: `${(frameBox.inner.h / frameBox.h) * 100}%`,
                         }}>
                           <Preview ref={preview} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
-                            onInfo={onInfo} onKey={previewKey} onError={setPreviewError} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
+                            onInfo={onInfo} onKey={previewKey} onError={(error) => { setPreviewError(error); documentShown(projectId); }} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
                             filmUnavailable={filmProblem !== null} managed revision={previewRevision} onRevisionNeeded={film.refresh}
                             onSpans={onSpans}
-                            onShown={() => setPageShown((n) => n + 1)}>
+                            onShown={() => { setPageShown((n) => n + 1); documentShown(projectId); }}>
                             {/* grading, the picture is looked at, not arranged: no picking or moving layers on it */}
                             {!fullscreen ? (
                               <FilmStageSelect
@@ -5475,7 +5491,15 @@ export function ProjectView({ projectId, onProject }: {
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
                 {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
+                  {(!loaded.outer || loaded.outer.kind === 'timeline') && <TimelineTabs projectId={projectId} beforeLeave={async () => {
+                    pauseRef.current();
+                    await film.flush();
+                    keepDocumentView(projectId, { timeMs: timeRef.current, selected: selectedKeysRef.current });
+                    const view = documentView(projectId);
+                    await filmApi.saveView(projectId, { ...view, selected: [...(view.selected ?? [])] });
+                  }} />}
                   <Timeline
+                    documentId={projectId}
                     keepMainOnResize={own.places.timeline?.size != null || own.free != null}
                     emptyMenuItem={timelineMeterItem}
                     blockMenuExtra={timelineMenuExtra}

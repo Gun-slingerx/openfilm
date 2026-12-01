@@ -418,7 +418,7 @@ export {
  * (`historyMoved`); where Saved's files are read from (`savedSources`), a thing put there (`saveToEntry`); a folder
  * picked on this computer (`pickFolder`, in the desktop app).
  */
-export { openProject } from '@/lib/navigate';
+export { openProject, openDocument } from '@/lib/navigate';
 export { historyMoved } from '@/lib/project-history';
 export { savedSources } from '@/lib/saved';
 export { saveToEntry } from '@/lib/library-places';
@@ -484,3 +484,5 @@ export type { VersionPreview } from '@/lib/project-history';
 export const historyPreview = (id: string, commit: string) => historyApi.preview(id, commit);
 export type { ProjectRead, SavedGroupClip, Project as ProjectRecord } from '@/api';
 export type { Language } from '@/i18n';
+
+export { documentShown } from '../lib/document-switch';

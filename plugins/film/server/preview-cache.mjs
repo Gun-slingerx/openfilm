@@ -22,6 +22,7 @@ import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
+import { compoundOuter } from './parts.mjs';
 
 /** Changing how renders are made names them anew. */
 const VERSION = ['3', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
@@ -50,10 +51,10 @@ export function projectPrint(root) {
     try { names = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const d of names) {
-      if (d.name.startsWith('.') || seen > MOST_FILES) continue;
+      if (d.name.startsWith('.') || (d.isDirectory() && d.name === 'timelines') || seen > MOST_FILES) continue;
       const path = rel ? `${rel}/${d.name}` : d.name;
       if (d.isDirectory()) { walk(join(dir, d.name), path); continue; }
-      if (path === FILM_FILE || SOUNDS.has(extname(d.name).toLowerCase())) continue;
+      if (path === FILM_FILE || path === `@shared/${FILM_FILE}` || SOUNDS.has(extname(d.name).toLowerCase())) continue;
       seen += 1;
       /* an atomic rename lands a whole new file under the same name: size and a rounded date can match, its
          nanosecond time, inode and change time do not (the history store keys its files the same way) */
@@ -61,9 +62,18 @@ export function projectPrint(root) {
     }
   };
   walk(root, '');
-  for (const ref of mediaReferences(root)) {
+  const outer = compoundOuter(root);
+  if (outer !== root) walk(outer, '@shared');
+  // Assets imported through any timeline belong to the shared pool. Sibling film
+  // documents and captions stay outside the fingerprint so their edits do not flush it.
+  try {
+    for (const name of readdirSync(join(outer, 'timelines')).sort()) {
+      if (/^tl-[a-f0-9]{32}$/.test(name)) walk(join(outer, 'timelines', name, 'assets'), `@assets/${name}`);
+    }
+  } catch { /* no timelines yet */ }
+  for (const ref of mediaReferences(outer)) {
     if (SOUNDS.has(extname(ref.name).toLowerCase())) continue;
-    const source = referenceSource(root, join(root, ref.name));
+    const source = referenceSource(outer, join(outer, ref.name));
     if (!source) continue;
     try {
       const s = statSync(source, { bigint: true });

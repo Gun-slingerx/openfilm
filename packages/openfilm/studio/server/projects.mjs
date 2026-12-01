@@ -354,6 +354,17 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
  * once Studio drew it), else absent; `folderId` its folder in the list; `cover` when the person last set a cover of its
  * own (cover.mjs), else absent.
  */
+const isTimelineScope = (/** @type {string} */ path) => basename(dirname(path)) === 'timelines' && /^tl-[a-f0-9]{32}$/.test(basename(path));
+const documentName = (/** @type {string} */ path) => {
+  if (isTimelineScope(path)) {
+    try {
+      const index = JSON.parse(readFileSync(join(dirname(dirname(path)), '.openfilm/timelines.json'), 'utf8'));
+      const entry = index.timelines.find((/** @type {{id: string, name: string}} */ item) => item.id === basename(path));
+      if (typeof entry?.name === 'string') return `${basename(dirname(dirname(path)))} · ${entry.name}`;
+    } catch { /* missing metadata is diagnosed when opening the document */ }
+  }
+  return basename(path);
+};
 const describe = (/** @type {Recent} */ r) => {
   const created = statSync(r.path, { throwIfNoEntry: false });
   const gone = projectMissing(r.path) === 'folder';
@@ -361,7 +372,7 @@ const describe = (/** @type {Recent} */ r) => {
   const duration = typeof told === 'number' && Number.isFinite(told) ? told : null;
   const cover = coverAt(r.path);
   return {
-    id: r.id, path: r.path, name: basename(r.path), openedAt: r.openedAt, missing: gone,
+    id: r.id, path: r.path, name: documentName(r.path), openedAt: r.openedAt, missing: gone,
     ...(gone ? { missingReason: 'folder' } : {}),
     createdAt: created ? Math.round(created.birthtimeMs || created.ctimeMs) : r.openedAt,
     ...(duration != null ? { duration } : {}),
@@ -405,7 +416,7 @@ async function followLibrary(state) {
 
 /** Registered projects, most recent first, with missing folders marked. The project browser and recent places show
  * only listed projects. Internal callers still need the full set for media links, storage, and open editors. */
-export async function listProjects({ listedOnly = false } = {}) {
+export async function listProjects({ listedOnly = false, includeParts = false } = {}) {
   return exclusive(async () => {
     const state = await readState();
     if (await followLibrary(state)) await writeState(state);
@@ -414,7 +425,7 @@ export async function listProjects({ listedOnly = false } = {}) {
        its project, not listed (parts.mjs) */
     /* a project of an earlier OpenFilm: Studio's folder in it moved to where it is now, before it is described */
     for (const r of state.recent) settleEarlierDir(r.path);
-    return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
+    return state.recent.filter((r) => !(listedOnly && r.unlisted) && (includeParts || outerProject(r.path) === resolve(r.path))).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
   });
 }
 
@@ -592,6 +603,7 @@ export async function renameProject(id, name, { release, win = process.platform 
     const state = await readState();
     const entry = state.recent.find((r) => r.id === id);
     if (!entry) throw new ProjectError('no such project', 404);
+    if (isTimelineScope(entry.path)) throw new ProjectError('请在时间线管理中重命名，时间线目录保持不变。', 409);
     const to = join(dirname(entry.path), folderName(name));
     if (to === entry.path) return describe(entry);
     /* taken: retrying can't help, so it says so; the same folder in another case (on a disk that ignores it) is not */
@@ -620,6 +632,7 @@ export async function renameProject(id, name, { release, win = process.platform 
 export async function deleteProject(/** @type {string} */ id) {
   const found = (await readState()).recent.find((r) => r.id === id);
   if (!found) throw new ProjectError('no such project', 404);
+  if (isTimelineScope(found.path)) throw new ProjectError('请在时间线管理中删除；共享素材会保留。', 409);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync(path); } catch { return resolve(path); } };
   if ([libraryRoot(), savedRoot()].some(path => canonical(path) === canonical(found.path))) throw new ProjectError('Library roots cannot be deleted.', 403);
   /* there (with a film or none): to the recycle bin; a folder gone is only taken off the list */

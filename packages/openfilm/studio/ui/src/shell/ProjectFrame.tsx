@@ -57,11 +57,16 @@ export function useProjectFrame(projectId: string) {
   /* media facts (length, size, sound) of the project's videos, stills and sounds and its web pages, probed once each: a
      page without a duration has no end, and is dropped on the timeline with a length of its own; a picture's size
      gives its clip a box in its own shape */
-  const probed = React.useRef(new Set<string>());
+  const activeDocument = React.useRef(projectId);
+  const documentScope = React.useMemo(() => ({}), [projectId]);
+  const activeScope = React.useRef(documentScope);
+  activeScope.current = documentScope;
+  const probed = React.useMemo(() => ({ current: new Set<string>() }), [projectId]);
   /* the answers handed on a few times a second, not one by one (lib/batch-map) */
   const factsIn = React.useMemo(() => batchMap<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>((batch) => {
+    if (activeScope.current !== documentScope) return;
     setFacts((m) => { const next = new Map(m); for (const [path, f] of batch) next.set(path, f); return next; });
-  }, 250), []);
+  }, 250), [projectId, documentScope]);
   React.useEffect(() => () => factsIn.cancel(), [factsIn]);
   const probeMedia = React.useCallback((sources: readonly string[]) => {
     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
@@ -71,7 +76,7 @@ export function useProjectFrame(projectId: string) {
       void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
         .then((r) => (r.ok ? r.json() : null))
         .then((probe) => {
-          if (!probe) return;
+          if (!probe || activeScope.current !== documentScope) return;
           const facts = {
             ...factsOfProbe(probe), audio: Boolean(probe.audio),
             ...(page && !(probe.duration > 0) ? { endless: true } : {}),
@@ -80,7 +85,7 @@ export function useProjectFrame(projectId: string) {
           factsIn.set(path, facts);
         }, () => {});
     }
-  }, [rawListing, filesTick, projectId, factsIn]);
+  }, [rawListing, filesTick, projectId, factsIn, documentScope]);
   React.useEffect(() => { probeMedia([]); }, [probeMedia]);
 
   /*
@@ -91,13 +96,13 @@ export function useProjectFrame(projectId: string) {
    */
   const [proxies, setProxies] = React.useState<Record<string, MediaProxy>>({});
   /* the videos the preview could not play though this browser said it would (their src): told as not decoded too */
-  const unplayed = React.useRef(new Set<string>());
+  const unplayed = React.useMemo(() => ({ current: new Set<string>() }), [projectId]);
   const askProxies = React.useRef<(() => void) | null>(null);
   const onUndecoded = React.useCallback((src: string) => {
     if (unplayed.current.has(src)) return;
     unplayed.current.add(src);
     askProxies.current?.();
-  }, []);
+  }, [unplayed]);
   const folder = loaded?.folder ?? '';
   const mediaSources = React.useMemo<MediaSources>(() => {
     const media = (what: string, path: string, mtime: number | string) => `/api/projects/${encodeURIComponent(projectId)}/media?what=${what}&path=${encodeURIComponent(path)}&v=${mtime}`;
@@ -214,6 +219,10 @@ export function useProjectFrame(projectId: string) {
   /* media that cannot be found (studio/server/media-reconnect.mjs): the workbench asks for it, as it knows the
      clips whose file is gone (ProjectView), and the person points at the folder it is in now (findMissing below) */
   const [missingMedia, setMissingMedia] = React.useState<MissingMedia[]>([]);
+  if (activeDocument.current !== projectId) {
+    activeDocument.current = projectId;
+    setFacts(new Map()); setProxies({}); setMediaMade({}); setMissingMedia([]);
+  }
   /* how the project's media was made (studio/server/media-made.mjs), by path: read with the files, and again when a
      run of `get` has put what it landed on record. The media pane searches the words and shows versions as one; the
      inspector says it all, and asks for the same once more (`mediaMade`, read above with the files) */

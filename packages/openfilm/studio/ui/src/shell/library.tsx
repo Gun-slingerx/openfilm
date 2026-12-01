@@ -21,6 +21,7 @@ import { HOST_PANEL_WIDTH, workspaceOrigin, type HostPanel } from '@/lib/host';
 import { chat } from '@/studio';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import type { Plugin } from '@/lib/plugins';
+import { inAudioCategory } from '@/lib/jianying-audio';
 import { OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
@@ -280,7 +281,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       (path) => { if (filesTo) void requestFiles(filesTo, path); else library?.add({ ...file, path }, false); },
       (e: unknown) => toast.showError(e instanceof Error ? e.message : String(e)));
   };
-  const media = (kinds: readonly ResourceKind[] | null) => otherProject ? (
+  const media = (kinds: readonly ResourceKind[] | null, category?: string) => otherProject ? (
     <OtherProjectMedia projectId={otherProject} name={otherProjects?.find((p) => p.id === otherProject)?.name} kinds={kinds}
       /* a click shows it in the viewer, from its project (placed from there, it is copied in); a double click opens it */
       selectedPath={library?.pickedFrom === otherProject ? library.pickedPath : null}
@@ -289,10 +290,10 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       {...(filesTo || library ? { onAdd: addFromOther } : {})} />
   ) : mediaScope !== 'project' ? (
     <MediaPool
-      key={mediaScope}
+      key={mediaScope + (category ?? '')}
       projectId={mediaScope}
       rootName={libraryPlace ? libraryPlaceName : folders.find((p) => p.path === mediaScope)?.name}
-      listing={only(kinds, savedListing)}
+      listing={only(kinds, category ? { ...savedListing, files: savedListing.files.filter(f => inAudioCategory(f.path, savedListing.meta[f.path], starred, category)) } : savedListing)}
       wordsOf={(f) => searchWordsOf(savedListing.meta[f.path])}
       onFolderChange={setSavedDirectory} onSearchChange={setSavedQuery}
       sources={savedSources}
@@ -314,7 +315,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     />
   ) : (
     <MediaPool
-      key={mediaScope}
+      key={mediaScope + (category ?? '')}
       projectId={projectId}
       listing={only(kinds, scopedListing)}
       sources={mediaSources}

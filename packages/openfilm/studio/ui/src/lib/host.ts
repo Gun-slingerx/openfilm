@@ -317,6 +317,7 @@ export interface StudioHost {
     close: (id?: string) => void;
     /** a project's tab: shown, opened when it is not */
     open: (projectId: string) => void;
+    document?: (projectId: string) => Promise<{ ok: boolean }>;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean }) => void;
     /** projects this page deleted: their tabs close together, none of them to be opened again */

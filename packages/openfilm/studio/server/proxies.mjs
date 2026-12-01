@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { availableParallelism, setPriority } from 'node:os';
 import { basename, join } from 'node:path';
 import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
@@ -114,7 +115,7 @@ export function proxySize(/** @type {number} */ w, /** @type {number} */ h, /** 
 }
 
 /** Where a project's proxies are kept. */
-const proxiesDir = (/** @type {string} */ root) => join(root, TOOL_DIR, 'cache', 'proxies');
+const proxiesDir = (/** @type {string} */ root) => join(outerProject(root), TOOL_DIR, 'cache', 'proxies');
 
 /** What a proxy says it is a proxy of (src/cache-sweep.mjs): the file as its name was made from it (proxyFile). */
 const sourceNote = (/** @type {string} */ file, /** @type {import('node:fs').Stats} */ info) =>

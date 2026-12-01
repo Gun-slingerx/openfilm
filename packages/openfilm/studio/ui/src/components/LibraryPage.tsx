@@ -26,6 +26,7 @@ import { studioHost } from '@/lib/host';
 import { seenSkills, sourcesApi, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { isPlugin } from '@/lib/project-plugins';
 import { useCurrentAccount } from '@/lib/community-profiles';
+import { inAudioCategory } from '@/lib/jianying-audio';
 import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS, useOwnPacks } from '@/lib/own-packs';
@@ -473,7 +474,7 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
                       </button>
                     </Tooltip>
                   )}
-                  media={() => <SavedPane scope={browseScope} onView={viewFiles} onPick={(file) => { setAssetShown({ kind: 'file', file, sources: savedSources }); opened_(true); }} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
+                  media={(_, category) => <SavedPane category={category} scope={browseScope} onView={viewFiles} onPick={(file) => { setAssetShown({ kind: 'file', file, sources: savedSources }); opened_(true); }} />} mediaScope={browseScope} onMediaScope={setBrowseScope}
                   onUpload={() => {}} onKeep={() => {}} actions={browseActions} templateStatus={NO_STATUS} previewBar={null} previewPicture={null}
                   dismissRef={browseDismiss} onPreviewStart={() => {}} onDownloadFailed={() => {}} onServices={() => {}} projectId={projectId} />
               </div>
@@ -952,14 +953,17 @@ function Duplicates({ listing }: { listing: (ReturnType<typeof useSavedListing>)
 const NO_STATUS: Partial<Record<string, 'failed'>> = {};
 
 /** A pack of the person's own in the browsed drawer (素材): its files (a part: its folder's), as 文件 lists them. */
-function SavedPane({ scope, onView, onPick }: { scope: string; onView: (list: readonly WorkspaceResource[], file: WorkspaceResource) => void; onPick: (file: WorkspaceResource) => void }) {
+function SavedPane({ scope, category, onView, onPick }: { scope: string; category?: string; onView: (list: readonly WorkspaceResource[], file: WorkspaceResource) => void; onPick: (file: WorkspaceResource) => void }) {
   const t = useT();
   const own = scope.startsWith('library:ownpack:') ? scope.slice('library:ownpack:'.length) : '';
-  const listing = useSavedListing(Boolean(own), true, { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${own}`, view: 'all' });
+  const base = own ? `${OWN_PACKS.slice(SAVED.length + 1)}/${own}` : scope.startsWith(`${SAVED}/`) ? scope.slice(SAVED.length + 1) : '';
+  const all = useSavedListing(Boolean(base), true, { base, view: 'all' });
+  const stars = useStarredSaved();
+  const listing = React.useMemo(() => category ? { ...all, files: all.files.filter(f => inAudioCategory(f.path, all.meta[f.path], stars, category)) } : all, [all, stars, category]);
   const onImport = React.useCallback((list: File[], into: string, onProgress: ImportProgress) => importIntoSaved(list, into, onProgress, t('assets.uploadFailed')), [t]);
-  if (!own) return null;
+  if (!base) return null;
   return (
-    <MediaPool key={scope} projectId={scope} scope="saved" listing={listing} sources={savedSources} selectedPath={null} onSelectFile={(file) => { if (file) onPick(file); }}
+    <MediaPool key={scope + (category ?? '')} projectId={scope} scope="saved" wordsOf={file => searchWordsOf(listing.meta[file.path])} listing={listing} sources={savedSources} selectedPath={null} onSelectFile={(file) => { if (file) onPick(file); }}
       onImport={onImport} onMove={savedActions.move} onDelete={savedActions.remove} onNewFolder={savedActions.newFolder} onReveal={savedActions.reveal}
       browser={{ flat: true, onOpen: (file: WorkspaceResource) => onView(listing.files, file), empty: { title: t('assetDrawer.packEmpty'), body: t('assetDrawer.packEmptyNote') } }} />
   );

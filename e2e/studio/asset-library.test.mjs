@@ -23,6 +23,10 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     await mkdir(join(process.env.OPENFILM_SAVED, 'Sounds'));
     await writeFile(join(process.env.OPENFILM_SAVED, 'Sounds', 'tick.wav'), Buffer.alloc(64));
     await writeFile(join(process.env.OPENFILM_SAVED, 'Sounds', 'cover.svg'), svg('#245954'));
+    for (const folder of ['剪映音效', '剪映音乐']) {
+      await mkdir(join(process.env.OPENFILM_SAVED, folder));
+      await writeFile(join(process.env.OPENFILM_SAVED, folder, 'sample.wav'), Buffer.alloc(64));
+    }
     /* a pack of the person's own, of media, with a part (its folder) */
     const logos = await editOwnPack({ op: 'create', name: 'Logos', kind: 'media' });
     const logosDir = join(process.env.OPENFILM_SAVED, 'OpenFilm Packs', logos.id);
@@ -139,6 +143,27 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
       await category.click();
       assert.equal(await category.getAttribute('aria-pressed'), 'true');
       assert.equal(await generation.count(), 0, `generation is hidden from ${name}`);
+    }
+
+    for (const [category, folder] of [['Sounds', '剪映音效'], ['Music', '剪映音乐']]) {
+      await drawer.getByRole('button', { name: category, exact: true }).click();
+      const key = 'saved/' + folder;
+      const path = key + '/sample.wav';
+      await section(key).click();
+      await shows(path);
+      const children = drawer.locator(`[data-rail-section="${key}"] [data-rail-child]`);
+      await children.filter({ hasText: '待试听' }).click();
+      await shows(path);
+      const tile = drawer.locator(`[data-media-path="${path}"]`).first();
+      await tile.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Add to favorites', exact: true }).click();
+      await children.filter({ hasText: '收藏' }).click();
+      await shows(path);
+      await tile.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Remove from favorites', exact: true }).click();
+      await tile.waitFor({ state: 'detached' });
+      await children.first().click();
+      await shows(path);
     }
 
     /* any other kind's side is the starred first, its packs last: no Import, no Library, no pack of media, no folders */

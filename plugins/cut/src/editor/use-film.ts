@@ -39,6 +39,10 @@ type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
 export type Step = { undo: Op[]; redo: Op[]; label: string; at: number; outside?: OutsideStep };
 export type OutsideStep = { undo: () => Promise<string | null>; redo: () => Promise<string | null> };
 
+/** Session history follows a document, never the visible tab. Bound retained documents
+ * and reuse it only at the exact saved revision; external writes invalidate stale history. */
+const documentSteps = new Map<string, { rev: string; steps: Steps<Step> }>();
+
 /**
  * The film of a project, editable. With `presentOnDraw` the workbench calls `present` once the candidate has drawn.
  * `onChange` then receives `presented` along with the committed film.
@@ -57,7 +61,10 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const brokenRev = useRef<string | null>(null);
   /** edits applied here and not yet written */
   const pending = useRef(0);
-  const [steps, setStepsState] = useState<Steps<Step>>({ done: [], undone: [] });
+  const [steps, setStepsState] = useState<Steps<Step>>(() => {
+    const kept = documentSteps.get(projectId);
+    return kept && kept.rev === initial?.rev ? kept.steps : { done: [], undone: [] };
+  });
   /* the steps as they are now, ahead of the render: an undo pressed right after an edit (a nudge written the moment
      before it) undoes that edit, not the one before */
   const stepsRef = useRef(steps);
@@ -66,7 +73,34 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     setStepsState(stepsRef.current);
   }, []);
   const ref = useRef(state);
+  const savedRev = useRef(initial?.rev);
+  const historyRestored = useRef(Boolean(initial));
+  useEffect(() => {
+    if (!initial || historyRestored.current) return;
+    historyRestored.current = true;
+    savedRev.current = initial.rev;
+    const kept = documentSteps.get(projectId);
+    if (kept?.rev === initial.rev) setSteps(() => kept.steps);
+  }, [initial, projectId, setSteps]);
   const queue = useRef(Promise.resolve());
+  const turn = useRef(inTurn());
+  useEffect(() => () => {
+    if (!ref.current || pending.current) return;
+    documentSteps.delete(projectId);
+    documentSteps.set(projectId, { rev: savedRev.current ?? ref.current.rev, steps: stepsRef.current });
+    if (documentSteps.size > 16) documentSteps.delete(documentSteps.keys().next().value!);
+  }, [projectId]);
+  const saveFailure = useRef<string | null>(null);
+  const flush = useCallback(async () => {
+    await turn.current(() => undefined);
+    for (;;) {
+      const pendingWrites = queue.current;
+      await pendingWrites;
+      if (queue.current === pendingWrites) break;
+    }
+    if (saveFailure.current) throw new Error(saveFailure.current);
+    if (brokenRev.current) throw new Error('The timeline cannot be read. Resolve the error before switching.');
+  }, []);
   const savedRevision = useCallback(async () => {
     await queue.current;
     return ref.current?.rev;
@@ -225,9 +259,11 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       try {
         done = await filmApi.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
         if (typeof done?.rev !== 'string' || !done.value) throw new Error('Studio did not return the saved film.');
+        savedRev.current = done.rev;
       } catch (e) {
         pending.current -= 1;
         const why = e instanceof ApiError ? e.message : String(e);
+        saveFailure.current = why;
         /* what was not written is not a step to undo */
         if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
         const recovered = pending.current ? 'stale' : await fromServer({
@@ -266,6 +302,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         ref.current = { ...here, rev: done.rev };
         setState(ref.current);
       }
+      saveFailure.current = null;
       return null;
     });
     queue.current = written.then(() => {}, () => {});
@@ -306,7 +343,6 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     return Promise.resolve();
   }, [run, runOutside, setSteps, editUnavailable]);
   /* undo, redo and the history's jumps one at a time: the next step is looked for once the last one is taken */
-  const turn = useRef(inTurn());
   const undo = useCallback(() => {
     void turn.current(() => { const one = nextStep(stepsRef.current, 'undo'); return one ? step(one, 'undo') : undefined; });
   }, [step]);
@@ -334,7 +370,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, flush, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

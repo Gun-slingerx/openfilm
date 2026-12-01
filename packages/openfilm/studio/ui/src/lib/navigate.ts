@@ -4,6 +4,8 @@
  * In an app with tabs (lib/host.ts `tabs`) a project is a tab of the app's, and the app is told instead.
  */
 import { studioHost } from './host.ts';
+import { api } from '../api';
+import { clearPreparedDocument, prepareDocument, presentDocument } from './document-switch';
 
 /**
  * `to` with this page's key in its address (the server puts it there): the address bar is what a person copies, and
@@ -27,6 +29,32 @@ export function go(to: string, replace = false): void {
 export function openProject(projectId: string): void {
   const tabs = studioHost?.tabs ?? null;
   if (tabs) tabs.open(projectId); else go(`/projects/${projectId}`);
+}
+
+/** Keep the existing workspace shell; only the document scope is replaced. */
+let documentSwitch: Promise<void> | null = null;
+export async function openDocument(projectId: string): Promise<void> {
+  // A second tab click cannot race native identity, the route or preview ownership.
+  if (documentSwitch) return documentSwitch;
+  const work = async () => {
+    const signal = AbortSignal.timeout(8000);
+    const [read, files] = await Promise.all([api.read(projectId, signal), api.files(projectId, signal)]);
+    prepareDocument(projectId, read, files);
+    try {
+      if (studioHost?.tabs) {
+        if (!studioHost.tabs.document) throw new Error('Restart the updated desktop app to switch timelines.');
+        const result = await studioHost.tabs.document(projectId);
+        if (!result.ok) throw new Error('Could not switch the timeline.');
+      }
+      const workspace = history.state?.workspace ?? /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? projectId;
+      await presentDocument(projectId, () => {
+        history.replaceState({ workspace }, '', keepKey(`/projects/${encodeURIComponent(projectId)}`));
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    } finally { clearPreparedDocument(projectId); }
+  };
+  documentSwitch = work();
+  try { await documentSwitch; } finally { documentSwitch = null; }
 }
 
 /** The project shown was deleted: its tab closes (with tabs), or back to the last project. */

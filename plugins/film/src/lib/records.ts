@@ -25,10 +25,12 @@ export type Film = { stage?: { w: number; h: number }; tracks: Track[]; keyframe
 /** `filmMissing`: the folder is there but film.html is not (read as an empty film; see FolderEvent `film-missing`). */
 /** `outer`: a compound clip's film or a cover is in that project (plugins/film/server/parts.mjs, covers.mjs), `folder` its own folder's name, `kind` which. */
 export type ProjectFilm = ProjectRead & {
+  timelineRedirect?: string;
+  viewState?: { timeMs?: number; zoom?: number; left?: number; top?: number; selected?: string[] };
   /** Duration in seconds from an earlier draw of the same film, when available. */
   project: ProjectRead['project'] & { duration?: number };
   text: string; rev: string; value: Film | null; doc: Film | null; problems: string[]; filmMissing?: boolean;
-  outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' };
+  outer?: { id: string; name: string; folder: string; kind?: 'cover' | 'part' | 'timeline' };
 };
 /** A project's editor settings (plugins/film/server/project-settings.mjs). */
 export type MotionBlur = { enabled: boolean; samples: number; shutter: number };

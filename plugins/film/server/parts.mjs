@@ -7,18 +7,19 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
-import { COVERS, PARTS, srcInto } from './compound.mjs';
+import { COVERS, PARTS, srcInto, srcOutOf } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 
 /** The head of the film around it, its files named from `folder` (its fonts, its stylesheets): its looks go with it. */
-function headFrom(/** @type {string} */ text, /** @type {string} */ folder) {
+export function headFrom(/** @type {string} */ text, /** @type {string} */ folder, sourceFolder = '') {
   const end = text.search(/<body\b/i);
   const head = end >= 0 ? text.slice(0, end) : '';
+  const rebase = (/** @type {string} */ src) => srcInto(srcOutOf(src, sourceFolder), folder);
   return head
-    .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${srcInto(src, folder)}${q})`)
-    .replace(/\b(href|src)=(["'])([^"']+)\2/g, (_, attr, q, src) => `${attr}=${q}${srcInto(src, folder)}${q}`);
+    .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${rebase(src)}${q})`)
+    .replace(/\b(href|src)=(["'])([^"']+)\2/g, (_, attr, q, src) => `${attr}=${q}${rebase(src)}${q}`);
 }
 
 /** A folder under parts/ no film is in yet: `parts/<name>`, else `parts/<name>-2`… */
@@ -55,7 +56,7 @@ export async function writePartFilm(root, name, film) {
  */
 export function compoundOuter(folder) {
   let at = resolve(folder);
-  while ((basename(dirname(at)) === PARTS || basename(dirname(at)) === COVERS) && existsSync(join(dirname(dirname(at)), FILM_FILE))) at = dirname(dirname(at));
+  while ([PARTS, COVERS, 'timelines'].includes(basename(dirname(at))) && (existsSync(join(dirname(dirname(at)), FILM_FILE)) || existsSync(join(dirname(dirname(at)), '.openfilm/id')))) at = dirname(dirname(at));
   return at;
 }
 

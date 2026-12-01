@@ -1,64 +1,60 @@
-/**
- * The project read by Studio's shell, with a workbench in the page or none: the project and its film as the folder
- * has them (or why they could not be read), and its files as the folder lists them, kept fresh by the folder's events.
- * A project that is gone is left. What a workbench draws from the film (its picture, film.html missing) it reads
- * itself from the same events; what it reads of the project again is put here with the operations this gives it.
- */
+/** Project data follows the document, while the workspace shell survives a timeline switch.
+ * A prefetched target is adopted synchronously; late responses may update only their own scope. */
 import * as React from 'react';
 import { api, ApiError, projectEvents, type Listing, type ProjectRead } from '@/api';
 import { leaveProject } from '@/lib/navigate';
+import { preparedDocument } from '@/lib/document-switch';
 
+type ReadState = { of: string; loaded: ProjectRead | null; firstRead: ProjectRead | null; failure: string | null; rawListing: Listing | null; filesTick: number };
+function initial(id: string): ReadState {
+  const prepared = preparedDocument(id);
+  return { of: id, loaded: prepared?.read ?? null, firstRead: prepared?.read ?? null, failure: null, rawListing: prepared?.files ?? null, filesTick: 0 };
+}
 export function useProjectRead(projectId: string) {
-  /* how many times the project's files changed since it opened (see the folder's events below) */
-  const [filesTick, setFilesTick] = React.useState(0);
-  const [loaded, setLoaded] = React.useState<ProjectRead | null>(null);
-  const [failure, setFailure] = React.useState<string | null>(null);
-  const [rawListing, setRawListing] = React.useState<Listing | null>(null);
-  /** the first read's answer, once it is taken (a workbench reads what film.html was then from it) */
-  const [firstRead, setFirstRead] = React.useState<ProjectRead | null>(null);
-  /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
+  const [stored, setStored] = React.useState(() => initial(projectId));
+  const state = stored.of === projectId ? stored : initial(projectId);
+  const scope = React.useMemo(() => ({ id: projectId }), [projectId]);
+  const currentScope = React.useRef(scope);
+  currentScope.current = scope;
   const filmReads = React.useRef(0);
-
-  /** List the project's files again. */
-  const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
-  /** Read the project and its film again (a version put back), and take what is read. */
-  const readFilm = React.useCallback(() => {
-    void api.read(projectId).then((f) => { setLoaded(f); }, () => {});
-  }, [projectId]);
-  /** A snapshot of the project read elsewhere (a page reconnecting): the film as first loaded stays, the project is read. */
+  if (stored.of !== projectId) { filmReads.current++; setStored(state); }
+  const change = React.useCallback((update: (s: ReadState) => ReadState) => {
+    if (currentScope.current !== scope) return;
+    setStored((s) => s.of === projectId ? update(s) : s);
+  }, [projectId, scope]);
+  const setLoaded = React.useCallback((next: React.SetStateAction<ProjectRead | null>) => change((s) => ({ ...s, loaded: typeof next === 'function' ? next(s.loaded) : next })), [change]);
+  const setRawListing = React.useCallback((next: React.SetStateAction<Listing | null>) => change((s) => ({ ...s, rawListing: typeof next === 'function' ? next(s.rawListing) : next })), [change]);
+  const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId, setRawListing]);
+  const readFilm = React.useCallback(() => { void api.read(projectId).then(setLoaded, () => {}); }, [projectId, setLoaded]);
   const adoptFilm = React.useCallback((latest: ProjectRead) => {
-    filmReads.current += 1;
-    setLoaded((current) => current?.doc ? current : latest);
-    setFailure(null);
-  }, []);
-
-  /* ── the project, its film and its files ── */
+    if (currentScope.current !== scope || latest.project.id !== projectId) return;
+    filmReads.current++;
+    change((s) => ({ ...s, loaded: s.loaded?.doc ? s.loaded : latest, failure: null }));
+  }, [projectId, change, scope]);
   React.useEffect(() => {
     let live = true;
     const first = filmReads.current;
-    /* a project the list no longer has (deleted meanwhile, a tab of it opened again): gone, so this page leaves it */
-    api.read(projectId, AbortSignal.timeout(8000)).then((l) => {
-      if (!live || first !== filmReads.current) return;
-      setLoaded(l); setFirstRead(l);
-    }, (e: Error) => {
-      if (!live || first !== filmReads.current) return;
-      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) leaveProject(); else setFailure(e.message);
-    });
+    // The handoff already fetched film and files before changing native/route identity.
+    if (!preparedDocument(projectId)) {
+      api.read(projectId, AbortSignal.timeout(8000)).then((loaded) => {
+        if (live && first === filmReads.current) change((s) => ({ ...s, loaded, firstRead: loaded }));
+      }, (error: Error) => {
+        if (!live || first !== filmReads.current || currentScope.current !== scope) return;
+        if (error instanceof ApiError && (error.status === 404 || error.status === 410)) leaveProject();
+        else change((s) => ({ ...s, failure: error.message }));
+      });
+      void listFiles();
+    }
     void api.opened(projectId).catch(() => {});
-    void listFiles();
     const stop = projectEvents(projectId, (event) => {
-      /* deleted (here, in another tab, by an agent), or its folder gone: this page leaves it (with tabs, its tab closes) */
+      if (!live || currentScope.current !== scope) return;
       if (event.type === 'gone') { leaveProject(); return; }
-      /* renamed from another tab, or the projects list */
-      if (event.type === 'project') { setLoaded((l) => (l ? { ...l, project: event.project } : l)); return; }
+      if (event.type === 'project') { setLoaded((l) => l ? { ...l, project: event.project } : l); return; }
       if (event.type !== 'files') return;
       void listFiles();
-      /* a page's picture depends on the files it loads (its styles, code, pictures): its thumbnails are asked again
-         (the server answers an unchanged one in a word) */
-      setFilesTick((n) => n + 1);
+      change((s) => ({ ...s, filesTick: s.filesTick + 1 }));
     });
     return () => { live = false; stop(); };
-  }, [projectId, listFiles]);
-
-  return { loaded, setLoaded, failure, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
+  }, [projectId, listFiles, change, setLoaded, scope]);
+  return { loaded: state.loaded, setLoaded, failure: state.failure, filesTick: state.filesTick, rawListing: state.rawListing, setRawListing, firstRead: state.firstRead, listFiles, readFilm, adoptFilm };
 }

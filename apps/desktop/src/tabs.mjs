@@ -66,6 +66,17 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
     get: (id) => tabs.find((t) => t.id === id) ?? null,
     /** @param {string} projectId */
     byProject: (projectId) => tabs.find((t) => t.projectId === projectId) ?? null,
+    /** Switch an internal document in the same native tab, preserving its view.
+     * @param {string} id @param {string} projectId */
+    document(id, projectId) {
+      const tab = api.get(id);
+      if (!tab || tabs.some((t) => t.id !== id && t.projectId === projectId)) return false;
+      tab.projectId = projectId;
+      tab.working = false; tab.asking = false; tab.exporting = null;
+      delete tab.exportStage;
+      tab.shown = now();
+      return true;
+    },
     /**
      * A project's tab, right of the one in front (the one it is in, if it is open already). → the tab
      * @param {{ projectId: string, title?: string }} opts

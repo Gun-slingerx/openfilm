@@ -26,6 +26,7 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, film, f
     const response = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
     if (!response.ok) throw new Error('Preview command failed');
   }, [endpoint]);
+  useEffect(() => () => { void command('pause').catch(() => {}); }, [command]);
   const onPlayed = useCallback((report: PlayedReport) => {
     if (stopped.current) return;
     const rendered = madeRef.current.filter((r) => r.state === 'ready');

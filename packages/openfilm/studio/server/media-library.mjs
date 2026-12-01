@@ -16,6 +16,7 @@ import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { readableLink } from '../../src/media-links.mjs';
 import { bringIn, kindOf, readable } from './files.mjs';
 import { libraryRoot as savedRoot } from './saved.mjs';
+import { assetCatalog } from './asset-library.mjs';
 import { carryMade, wordsByFingerprint } from './media-made.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -91,6 +92,7 @@ export async function savedFiles() {
 export async function searchLibrary({ q = '', kind = null, sort = 'date', limit = 300 } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   /* the words a file was made with: read only when words are asked, by each file's fingerprint */
+  const items = words.length ? (await assetCatalog()).items : {};
   const made = words.length ? await wordsByFingerprint() : new Map();
   /** @type {Found[]} */
   const found = [];
@@ -100,7 +102,8 @@ export async function searchLibrary({ q = '', kind = null, sort = 'date', limit 
     const where = cut < 0 ? 'Saved' : `Saved / ${f.path.slice(0, cut).split('/').join(' / ')}`;
     if (words.length) {
       const fp = made.size ? await fingerprint(f.abs).catch(() => null) : null;
-      const hay = `${where} / ${basename(f.path)}\n${(fp && made.get(fp)) ?? ''}`.toLowerCase();
+      const meta = items[`saved/${f.path}`];
+      const hay = `${where} / ${basename(f.path)}\n${(meta?.tags ?? []).join(' ')} ${meta?.note ?? ''}\n${(fp && made.get(fp)) ?? ''}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) continue;
     }
     found.push({ place: 'saved', where, name: basename(f.path), path: f.path, kind: f.kind, size: f.size, mtime: f.mtime });
