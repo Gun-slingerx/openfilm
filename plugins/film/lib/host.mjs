@@ -12,6 +12,7 @@ import { readableLink, referenceSource } from 'openfilm/kernel/media-links';
 import { TYPES, folderServer, within } from 'openfilm/kernel/folder-server';
 import { readRenderer, videoNotShown } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
+import { cutflowFonts, serveCutflowFonts } from 'openfilm/kernel/cutflow-fonts';
 import { serveVision } from 'openfilm/kernel/vision-assets';
 
 export { closeBrowsers, launch, presentsVideo, SOFTWARE_GL, videoNotShown, vulkanFirst } from 'openfilm/browser';
@@ -128,11 +129,12 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  */
 export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, timelineFile = FILM_FILE, renderRanges, noFilm } = {}) {
   root = resolve(root);
+  const fontSheet = cutflowFonts().length ? '<link rel="stylesheet" href="./__film/cutflow-fonts/fonts.css">' : '';
   const rootFilm = resolve(root, timelineFile);
   if (!within(root, rootFilm)) throw new Error('Timeline must be inside the served project');
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
   const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main) =>
-    injectFirst(holdPages(html), timelineInject + (main ? scope : '') + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
+    injectFirst(holdPages(html), fontSheet + timelineInject + (main ? scope : '') + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
   const frozen = timeline === undefined ? null : timelinePage(timeline, true);
   /* the folder's own files, served as the kernel serves a folder (folder-server.mjs), and the film's among them */
   const files = folderServer(root, {
@@ -172,7 +174,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       }
       if (query?.get('film-host') === '0') { res.writeHead(200, headers).end(html); return true; }
       /* the film itself: played by the timeline, and the host's driving of it (`timelineInject`) put in */
-      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, inject));
+      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, fontSheet + inject));
       return true;
     },
   });
@@ -183,6 +185,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
         .end(req.method === 'HEAD' ? undefined : readFileSync(new URL(module, import.meta.url)));
       return true;
     }
+    if (serveCutflowFonts(req, res, path, extraHeaders)) return true;
     if (serveVision(req, res, path, extraHeaders)) return true;
     /* beside any film, wherever in the folder it is (its page asks for them relative to itself) */
     if (path.endsWith('/__film/timeline.mjs')) {

@@ -33,7 +33,7 @@ export interface ProjectFont extends FontStyles {
 /** For one page: the families it can draw with from the project, and the ones its CSS names. */
 export interface PageFonts { path: string; declared: string[]; used: string[] }
 
-export type SectionId = 'project' | 'recent' | FontLocale;
+export type SectionId = 'project' | 'recent' | 'cutflow' | FontLocale;
 
 export interface FontRow {
   family: string;
@@ -140,9 +140,10 @@ export function fontMenu({
 
   const sections: FontSection[] = [{ id: 'project', rows: projectRows }];
   if (!query.trim()) sections.push({ id: 'recent', rows: recent.filter((f) => !isGenericFamily(f)).map(rowOf) });
+  sections.push({ id: 'cutflow', rows: installed.filter(f => f.role === 'cutflow').map(f => rowOf(f.family)) });
   const order = cjkFirst ? LOCALE_ORDER : ['latin' as const, ...LOCALE_ORDER.slice(0, 3)];
   for (const locale of order) {
-    sections.push({ id: locale, rows: installed.filter((f) => f.locale === locale).map((f) => ({ family: f.family, locale, ...(f.sample ? { sample: f.sample } : {}) })) });
+    sections.push({ id: locale, rows: installed.filter((f) => f.locale === locale && f.role !== 'cutflow').map((f) => ({ family: f.family, locale, ...(f.sample ? { sample: f.sample } : {}) })) });
   }
 
   return sections
@@ -211,7 +212,7 @@ export const PROJECT_FONT_PREFIX = 'OpenFilm Project ';
 /** The CSS a menu row is set in: the project's face first, then the installed one, then the system's. */
 export function rowFontFamily(row: FontRow): string {
   const quoted = (n: string) => `"${n.replace(/["\\]/g, '\\$&')}"`;
-  return [...(row.project ? [quoted(PROJECT_FONT_PREFIX + row.family)] : []), quoted(row.family), 'system-ui'].join(', ');
+  return [...(row.family.startsWith('CutFlow · ') ? [quoted('OpenFilm Sample ' + row.family)] : []), ...(row.project ? [quoted(PROJECT_FONT_PREFIX + row.family)] : []), quoted(row.family), 'system-ui'].join(', ');
 }
 
 /** @font-face rules for Studio's page: each project face under PROJECT_FONT_PREFIX, its files on the film's origin. */

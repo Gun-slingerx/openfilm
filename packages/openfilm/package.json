@@ -50,6 +50,7 @@
     "./kernel/encoders": "./src/encoders.mjs",
     "./kernel/folder-server": "./src/folder-server.mjs",
     "./kernel/listen-local": "./src/listen-local.mjs",
+    "./kernel/cutflow-fonts": "./src/cutflow-fonts.mjs",
     "./kernel/locations": "./src/locations.mjs",
     "./kernel/media-kind": "./src/media-kind.mjs",
     "./kernel/media-links": "./src/media-links.mjs",

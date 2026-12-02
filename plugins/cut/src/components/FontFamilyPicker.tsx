@@ -23,6 +23,7 @@ import { familyRenders, readRecentFonts, rememberRecentFont, useInstalledFonts, 
 import { Tooltip } from 'openfilm/studio/ui';
 
 const SECTION_LABEL: Record<SectionId, string> = {
+  cutflow: 'CutFlow 字体',
   project: 'plugin.cut.inspector.fontGroupProject',
   recent: 'plugin.cut.inspector.fontGroupRecent',
   'zh-CN': 'plugin.cut.inspector.fontGroupZh',
@@ -30,6 +31,10 @@ const SECTION_LABEL: Record<SectionId, string> = {
   'ko-KR': 'plugin.cut.inspector.fontGroupKo',
   latin: 'plugin.cut.inspector.fontGroupLatin',
 };
+
+const displayName = (family: string) => family.replace(/^CutFlow · /, '');
+const sectionLabel = (section: SectionId, translate: (key: string) => string) =>
+  section === 'cutflow' ? SECTION_LABEL.cutflow : translate(SECTION_LABEL[section]);
 
 export function FontFamilyPicker({
   label,
@@ -161,7 +166,7 @@ export function FontFamilyPicker({
   const rowOf = (row: FontRow, section: SectionId) => {
     index += 1;
     const i = index;
-    const glyph = sampleOf(row);
+    const glyph = row.family.startsWith('CutFlow · ') ? row.sample : sampleOf(row);
     const current = row.family === origin.current;
     const gone = section === 'project' && unavailable(row.family);
     return (
@@ -181,7 +186,7 @@ export function FontFamilyPicker({
           className={`min-w-0 flex-1 truncate ${row.elsewhere ? 'text-[var(--menu-muted)]' : ''}`}
           style={{ fontFamily: rowFontFamily(row) }}
         >
-          {row.family}
+          {displayName(row.family)}
         </span>
         {gone ? <AlertTriangle size={11} className="shrink-0 text-[var(--warn)]" aria-label={t('plugin.cut.inspector.fontMissing')} /> : null}
         {row.elsewhere ? <span className="of-menu-hint">{t('plugin.cut.inspector.fontElsewhere')}</span> : null}
@@ -214,7 +219,7 @@ export function FontFamilyPicker({
           className={`min-w-0 flex-1 truncate text-[11px] ${missing ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
           style={value ? { fontFamily: rowFontFamily({ family: value, project: project.some((f) => f.family === value) }) } : undefined}
         >
-          {value || '—'}
+          {displayName(value) || '—'}
         </span>
         {missing ? (
           <Tooltip label={t('plugin.cut.inspector.fontMissing')}>
@@ -264,8 +269,8 @@ export function FontFamilyPicker({
                 <p className="of-menu-header">{t('plugin.cut.inspector.fontLoading')}</p>
               ) : null}
               {sections.map((s) => (
-                <div key={s.id} role="group" aria-label={t(SECTION_LABEL[s.id])}>
-                  <div className="of-menu-header">{t(SECTION_LABEL[s.id])}</div>
+                <div key={s.id} role="group" aria-label={sectionLabel(s.id, t)}>
+                  <div className="of-menu-header">{sectionLabel(s.id, t)}</div>
                   {s.rows.map((row) => rowOf(row, s.id))}
                 </div>
               ))}

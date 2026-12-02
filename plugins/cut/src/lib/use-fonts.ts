@@ -22,12 +22,28 @@ import {
 let installedCache: InstalledFont[] | null = null;
 let installedInflight: Promise<InstalledFont[]> | null = null;
 
+type LibraryFont = { family: string; label: string; file: string; preview: string; aliases: string[]; sample: string };
+const savedFont = (file: string) => '/api/saved/file?path=' + encodeURIComponent('saved/剪映字体/' + file);
+
+async function loadCutflow(): Promise<InstalledFont[]> {
+  const response = await fetch(savedFont('fonts.json'));
+  if (!response.ok) return [];
+  const rows: LibraryFont[] = await response.json();
+  return rows.filter(row => /^[a-f0-9]{64}\.(ttf|otf)$/.test(row.file) && row.preview === 'sample-' + row.file).map(row => {
+    document.fonts.add(new FontFace(row.family, 'url("' + savedFont(row.file) + '")'));
+    const face = new FontFace('OpenFilm Sample ' + row.family, 'url("' + savedFont(row.preview) + '")');
+    document.fonts.add(face);
+    return { family: row.family, role: 'cutflow', locale: 'zh-CN', aliases: [row.label, ...row.aliases], sample: row.sample };
+  });
+}
+
 function loadInstalled(): Promise<InstalledFont[]> {
   if (installedCache) return Promise.resolve(installedCache);
-  installedInflight ??= fetch('/api/fonts')
+  installedInflight ??= Promise.all([fetch('/api/fonts')
     .then((r) => (r.ok ? r.json() : { fonts: [] }))
-    .then((body: { fonts?: InstalledFont[] }) => {
-      installedCache = body.fonts ?? [];
+    .catch(() => ({ fonts: [] })), loadCutflow().catch(() => [])])
+    .then(([body, library]) => {
+      installedCache = [...(body.fonts ?? []), ...library];
       return installedCache;
     })
     .catch(() => {

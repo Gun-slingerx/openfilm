@@ -8,6 +8,8 @@
  * .css and .html files; each file's reading is kept until its mtime or size changes, so asking again is cheap.
  */
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { cutflowFonts } from '../../src/cutflow-fonts.mjs';
 import { existsSync } from 'node:fs';
 import { extname, join, posix } from 'node:path';
 import { readFaces } from './fonts.mjs';
@@ -284,7 +286,9 @@ export async function addTextFont(root, css, file) {
   const face = sfnt
     ? (await readFaces(async (at, len) => bytes.subarray(at, at + len)).catch(() => []))[0]
     : null;
-  const family = (face?.family ?? name.replace(/\.[^.]+$/, '')).replace(/["'\;{}<>]/g, '').trim() || 'Font';
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const libraryFace = cutflowFonts().find(row => row.file.startsWith(digest + '.'));
+  const family = (libraryFace?.family ?? face?.family ?? name.replace(/\.[^.]+$/, '')).replace(/["'\;{}<>]/g, '').trim() || 'Font';
   const rule = `@font-face { font-family: '${family}'; src: url('${encodeURI(name)}') format('${FONT_FORMATS[extname(name).toLowerCase()]}');`
     + ` font-weight: ${face?.wght ? `${face.wght[0]} ${face.wght[1]}` : face?.weight ?? 400}; font-style: ${face?.italic ? 'italic' : 'normal'}; font-display: block; }`;
   const at = join(root, ...css.split('/'));
