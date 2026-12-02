@@ -63,7 +63,7 @@ export function inside(root, rel, how = {}) {
     || !(onDiskInside(base, abs) || (how.read === true && readableLink(base, abs)))) {
     throw new FileError(`${rel} is not a path inside the project`);
   }
-  if (mediaReference(base, abs) && !lstatSync(abs, { throwIfNoEntry: false })) {
+  if (mediaReference(mediaDocument(base, abs), abs) && !lstatSync(abs, { throwIfNoEntry: false })) {
     if (!how.read) throw new FileError('Linked media is read-only. Collect it into the project before editing it.');
     const source = referenceSource(base, abs);
     if (!source) throw new FileError(`${rel} is not available at its linked location`, 404);
@@ -198,7 +198,7 @@ export function kindOf(/** @type {string} */ name) {
  * a person made (they keep a `.gitkeep`, so an empty one is shown and kept in history).
  * @param {string} root
  */
-export async function listFiles(root) {
+async function localFiles(root) {
   /** @type {string[]} */
   const made = [];
   /** `added`: when it came into the project (a link: when it was made), for listing the newest last
@@ -236,7 +236,7 @@ export async function listFiles(root) {
       }
       if (entry.isDirectory()) {
         if (media) { folders.push(rel); if (depth < 8) await walk(abs, depth + 1, true, join(logical, entry.name)); }
-        else if (!SKIP.has(entry.name) && depth < 3) await walk(abs, depth + 1, false);
+        else if (!(dir === root && entry.name === 'timelines') && !SKIP.has(entry.name) && depth < 3) await walk(abs, depth + 1, false);
         continue;
       }
       if (!entry.isFile()) continue;
@@ -264,29 +264,56 @@ export async function listFiles(root) {
   }
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
-  /* Timelines are documents in one project. Show shared source media without copying
-     it into every document, using the same parent-relative paths their films use. */
-  const outer = outerProject(root);
-  if (outer === resolve(root)) {
-    /* Media imported while editing a timeline remains shared without moving it or
-       copying it again. Do not descend into its editor state or preview caches. */
-    const children = await readdir(join(root, 'timelines'), { withFileTypes: true }).catch(() => []);
-    for (const child of children) if (child.isDirectory() && /^tl-[a-f0-9]{32}$/.test(child.name)) {
-      await walk(join(root, 'timelines', child.name, ASSETS), 0, true);
-    }
-  }
-  if (outer !== resolve(root) && basename(dirname(root)) === 'timelines') {
-    const shared = await listFiles(outer);
-    const prefix = posix(relative(root, outer));
-    const named = (/** @type {string} */ path) => `${prefix}/${path}`;
-    files.push(...shared.files.filter((file) => !resolve(outer, file.path).startsWith(`${resolve(root)}${sep}`)).map((file) => ({ ...file, path: named(file.path) })));
-    folders.push(...shared.folders.map(named));
-    made.push(...shared.made.map(named));
-    for (const [path, link] of Object.entries(shared.links)) links[named(path)] = link;
-    pages.push(...shared.pages.filter((page) => !page.path.startsWith('timelines/')).map((page) => ({ ...page, path: named(page.path) })));
-  }
   const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
   return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links };
+}
+
+const timelineIdPattern = /^tl-[a-f0-9]{32}$/;
+
+/** The timeline document containing a part, or the main document.
+ * @param {string} outer @param {string} root */
+export function mediaDocument(outer, root) {
+  const [folder, id] = relative(outer, root).split(sep);
+  return folder === 'timelines' && timelineIdPattern.test(id) ? join(outer, folder, id) : outer;
+}
+
+/** Paths on disk already record which timeline received an import or a job's output.
+ * The timeline index groups these paths by conversation, including deleted timelines
+ * whose media are still used by their siblings. @param {string} root
+ * @param {{ wholeProject?: boolean }} [options] */
+export async function listFiles(root, { wholeProject = false } = {}) {
+  root = resolve(root);
+  const outer = outerProject(root);
+  const doc = mediaDocument(outer, root);
+  if (root !== doc) return localFiles(root);
+  const active = doc === outer ? 'main' : basename(doc);
+  /** @type {{id: string, conversation?: string}[]} */
+  let timelines;
+  try {
+    const index = JSON.parse(await readFile(join(outer, '.openfilm', 'timelines.json'), 'utf8'));
+    if (index.version !== 1 || !Array.isArray(index.timelines)) throw new FileError('Invalid timeline index', 409);
+    timelines = index.timelines;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    return localFiles(root);
+  }
+  const owner = timelines.find(item => item.id === active);
+  const listing = await localFiles(root);
+  if (!owner) return listing;
+  for (const timeline of timelines) {
+    if (timeline.id === active || (!wholeProject && timeline.conversation !== owner.conversation)) continue;
+    if (timeline.id !== 'main' && !timelineIdPattern.test(timeline.id)) continue;
+    const sibling = timeline.id === 'main' ? outer : join(outer, 'timelines', timeline.id);
+    if (sibling !== outer && !(await lstat(sibling).catch(() => null))?.isDirectory()) continue;
+    const other = await localFiles(sibling);
+    const named = (/** @type {string} */ path) => posix(relative(root, join(sibling, path)));
+    listing.files.push(...other.files.map(f => ({ ...f, path: named(f.path) })));
+    listing.pages.push(...other.pages.map(p => ({ ...p, path: named(p.path) })));
+    listing.folders.push(...other.folders.map(named));
+    listing.made.push(...other.made.map(named));
+    for (const [path, link] of Object.entries(other.links)) listing.links[named(path)] = link;
+  }
+  return listing;
 }
 
 /** The file that marks a folder a person made: it keeps an empty folder in the listing and in history. */

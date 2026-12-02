@@ -485,6 +485,9 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     model: runModel,
     root,
     signal: clock.signal,
+    ...(provider.id === 'local' && verb === 'asr' ? {
+      setQueued: (/** @type {boolean} */ queued) => queued ? clock.pause() : clock.resume(),
+    } : {}),
     say: (/** @type {string} */ line) => { said.push(line); },
     read: (/** @type {string} */ path) => sampleOf && path === SAMPLE_INPUT ? readFile(sampleOf).then((b) => new Uint8Array(b))
       : speech && path === args.src ? Promise.resolve(speech)

@@ -129,7 +129,7 @@ const under = (/** @type {string} */ path, /** @type {string} */ folder) => path
  */
 export async function scanProject(root, { now = Date.now() } = {}) {
   const project = outerProject(root);
-  const listing = await listFiles(project);
+  const listing = await listFiles(project, { wholeProject: true });
   const linked = Object.keys(listing.links).filter((rel) => !listing.links[rel]?.missing);
   const missing = Object.keys(listing.links).filter((rel) => listing.links[rel]?.missing);
   /** @type {Found[]} */

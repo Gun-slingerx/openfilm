@@ -1,6 +1,7 @@
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { pluginApi } from 'openfilm/studio/base';
-import { openDocument } from 'openfilm/studio';
+import { appHost, openDocument } from 'openfilm/studio';
 
 type Entry = { id: string; name: string; deleted?: boolean };
 type Index = { revision: number; timelines: Entry[]; active: string; owner: string };
@@ -22,6 +23,9 @@ export function TimelineTabs({ projectId, beforeLeave }: {
   const [error, setError] = React.useState('');
   const [menu, setMenu] = React.useState(false);
   const [name, setName] = React.useState('');
+  const [context, setContext] = React.useState<{ entry: Entry; x: number; y: number; rename?: boolean } | null>(null);
+  const [draft, setDraft] = React.useState('');
+  const contextRef = React.useRef<HTMLDivElement>(null);
   const [closed, setClosed] = React.useState<string[]>([]);
   const api = () => pluginApi('film');
   const reload = React.useCallback(async () => {
@@ -35,6 +39,46 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     setIndex(value); setClosed(hiddenTabs(value.owner)); setName(value.timelines.find((x) => x.id === value.active)?.name ?? '');
   }, (e: Error) => { if (live) setError(e.message); }); return () => { live = false; }; }, [projectId]);
 
+  React.useEffect(() => {
+    const refresh = (event: Event) => {
+      const message = (event as CustomEvent<{ error?: string }>).detail?.error;
+      if (message) setError(message);
+      void reload().catch((e: Error) => setError(e.message));
+    };
+    window.addEventListener('openfilm:timelines-changed', refresh);
+    return () => window.removeEventListener('openfilm:timelines-changed', refresh);
+  }, [reload]);
+  React.useEffect(() => {
+    if (!context) return;
+    contextRef.current?.querySelector<HTMLElement>(context.rename ? 'input' : 'button')?.focus();
+    const close = (event: PointerEvent) => { if (!contextRef.current?.contains(event.target as Node)) setContext(null); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setContext(null); } };
+    window.addEventListener('pointerdown', close); window.addEventListener('keydown', escape, true);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', escape, true); };
+  }, [context]);
+  const showContext = (entry: Entry, x: number, y: number) => {
+    setMenu(false); setDraft(entry.name);
+    setContext({ entry, x: Math.max(8, Math.min(x, window.innerWidth - 260)), y: Math.max(8, Math.min(y, window.innerHeight - 150)) });
+  };
+  const remove = async (entry: Entry) => {
+    if (!index) return;
+    const others = index.timelines.filter(x => !x.deleted && x.id !== entry.id);
+    if (!others.length) throw new Error('至少保留一条时间线');
+    if (appHost?.conversations?.get()?.sessions.some(s => s.state === 'running' || s.state === 'waiting')) throw new Error('请先停止当前制作任务，再删除时间线');
+    if (!window.confirm(`删除“${entry.name}”？可在时间线管理中恢复；共享素材与对话会保留。`)) return;
+    let target = projectId;
+    if (entry.id === index.active) {
+      await beforeLeave();
+      const at = index.timelines.indexOf(entry);
+      const adjacent = index.timelines.slice(at + 1).find(x => !x.deleted) ?? others.at(-1)!;
+      const opened = await api().post<{ project: { id: string } }>(`${path(projectId)}/${adjacent.id}/open`);
+      target = opened.project.id;
+      // Navigate successfully first. A failed handoff never leaves the user in a deleted document.
+      await openDocument(target);
+    }
+    await api().patch(`${path(target)}/${entry.id}`, { revision: index.revision, deleted: true });
+    window.dispatchEvent(new Event('openfilm:timelines-changed'));
+  };
   const hide = (ids: string[]) => {
     setClosed(ids);
     if (index) try { sessionStorage.setItem(hiddenKey(index.owner), JSON.stringify(ids)); } catch { /* optional UI preference */ }
@@ -43,7 +87,11 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     if (busy) return;
     setBusy(true); setError('');
     try { await action(); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setError(message);
+      if (!location.pathname.endsWith(projectId)) window.dispatchEvent(new CustomEvent('openfilm:timelines-changed', { detail: { error: message } }));
+    }
     finally { setBusy(false); }
   };
   const open = async (id: string) => {
@@ -67,6 +115,7 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     await beforeLeave();
     await api().patch(`${path(projectId)}/${id}`, { revision: index.revision, ...change });
     await reload();
+    if (change.name) window.dispatchEvent(new Event('openfilm:timeline-renamed'));
   };
   const button = 'shrink-0 rounded px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40 focus-visible:outline focus-visible:outline-[var(--accent)]';
   const live = index?.timelines.filter((x) => !x.deleted) ?? [];
@@ -77,8 +126,10 @@ export function TimelineTabs({ projectId, beforeLeave }: {
         {live.filter((x) => !closed.includes(x.id) || x.id === index?.active).map((entry) => <button key={entry.id}
           type="button" role="tab" aria-selected={entry.id === index?.active} disabled={busy}
           className={`${button} ${entry.id === index?.active ? 'bg-[var(--bg-hover)] text-[var(--accent)]' : ''}`}
-          onClick={() => { if (entry.id !== index?.active) void run(() => open(entry.id)); }}
+          onContextMenu={(event) => { event.preventDefault(); if (!busy) showContext(entry, event.clientX, event.clientY); }}
+          onClick={() => { setContext(null); if (entry.id !== index?.active) void run(() => open(entry.id)); }}
           onKeyDown={(event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const box = event.currentTarget.getBoundingClientRect(); showContext(entry, box.left, box.bottom); return; }
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
             const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role=tab]'));
@@ -103,15 +154,24 @@ export function TimelineTabs({ projectId, beforeLeave }: {
             hide(closed.filter((x) => x !== entry.id));
             await open(entry.id);
           })}>{entry.deleted ? '恢复：' : ''}{entry.name}</button>
-          {!entry.deleted && entry.id !== index.active && <>
-            <button type="button" className={button} disabled={busy} title="关闭标签，保留时间线" onClick={() => hide([...closed, entry.id])}>隐藏</button>
-            <button type="button" className={button} disabled={busy} onClick={() => {
-              if (window.confirm(`删除“${entry.name}”？可以在此恢复；共享素材会保留。`)) void run(() => patch(entry.id, { deleted: true }));
-            }}>删除</button>
+          {!entry.deleted && <>
+            <button type="button" className={button} disabled={busy || entry.id === index.active} title="关闭标签，保留时间线" onClick={() => hide([...closed, entry.id])}>隐藏</button>
+            <button type="button" className={button} disabled={busy || live.length < 2} onClick={() => void run(() => remove(entry))}>删除</button>
           </>}
         </div>)}
       </div>
-      <p className="mt-2 text-xs opacity-60">共享素材，各自保存剪辑、预览和撤销记录。切换到其他时间线后可删除当前时间线。</p>
+      <p className="mt-2 text-xs opacity-60">共享素材，各自保存剪辑、预览和撤销记录。右击标签可重命名或删除；至少保留一条时间线。</p>
     </div>}
+    {context && createPortal(<div ref={contextRef} role={context.rename ? 'dialog' : 'menu'} aria-label={context.rename ? '重命名时间线' : '时间线操作'}
+      className="fixed z-[200] w-60 rounded border border-[var(--border)] bg-[var(--bg-panel)] p-2 text-[var(--text)] shadow-xl"
+      style={{ left: context.x, top: context.y }}>
+      {context.rename ? <form onSubmit={event => { event.preventDefault(); void run(async () => { await patch(context.entry.id, { name: draft.trim() }); setContext(null); }); }}>
+        <input aria-label="新时间线名称" maxLength={80} value={draft} onChange={event => setDraft(event.target.value)} className="w-full rounded bg-[var(--bg-hover)] p-2 text-sm" />
+        <div className="mt-2 flex justify-end"><button type="button" className={button} onClick={() => setContext(null)}>取消</button><button type="submit" className={button} disabled={busy || !draft.trim()}>保存</button></div>
+      </form> : <>
+        <button role="menuitem" type="button" className={`${button} w-full text-left`} disabled={busy || live.length < 2} onClick={() => { setContext(null); void run(() => remove(context.entry)); }}>删除</button>
+        <button role="menuitem" type="button" className={`${button} w-full text-left`} disabled={busy} onClick={() => setContext({ ...context, rename: true })}>重命名</button>
+      </>}
+    </div>, document.body)}
   </div>;
 }

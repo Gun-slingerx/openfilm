@@ -24,7 +24,7 @@ import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
-import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
+import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, mediaDocument, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
@@ -329,12 +329,20 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** @param {Awaited<ReturnType<typeof projectById>>} project @param {(event: any) => void} send */
   const projectStream = (project, send) => {
     const stop = watchers.subscribe(project.path, send);
+    const outer = outerProject(project.path);
+    // A sibling document can receive an import after the person switches tabs.
+    // Invalidate the listing only; paths on the outer watcher belong to multiple conversations.
+    const stopMedia = mediaDocument(outer, project.path) === project.path && project.path !== outer
+      ? watchers.subscribe(outer, event => {
+        if (event.type === 'files' && (!event.paths || event.paths.some(path =>
+          !resolve(outer, path).startsWith(project.path + sep)))) send({ type: 'files' });
+      }) : null;
     /* A page reconnecting after a rename takes the current path even if it missed the live event. */
     send({ type: 'project', project });
     /* a file a plugin follows missing as the page connects (or reconnects): said at once, not only when it goes */
     for (const f of follows) if (!statSync(join(project.path, f.file), { throwIfNoEntry: false })?.isFile()) send({ type: 'followed', file: f.file, missing: true });
     for (const ask of asks.pending(project.path)) send(ask);
-    return stop;
+    return () => { stop(); stopMedia?.(); };
   };
 
   /** @type {Set<Promise<unknown>>} */
@@ -1869,8 +1877,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const outer = outerProject(project.path);
         /* `folder=1`: with where its files are served (another project's media, shown from this one) */
         if (url.searchParams.get('folder') === '1') return json(res, 200, { ...soundsOfVideoFiles(project.path, await listFiles(project.path)), folder: pages.folderUrl(project) });
-        if (outer === resolve(project.path)) return json(res, 200, soundsOfVideoFiles(project.path, await listFiles(project.path)));
-        return json(res, 200, filesFrom(soundsOfVideoFiles(outer, await listFiles(outer)), relative(outer, resolve(project.path)).split(sep).join('/')));
+        const document = mediaDocument(outer, resolve(project.path));
+        if (document === resolve(project.path)) return json(res, 200, soundsOfVideoFiles(document, await listFiles(document)));
+        return json(res, 200, filesFrom(soundsOfVideoFiles(document, await listFiles(document)), relative(document, resolve(project.path)).split(sep).join('/')));
       }
       /* the body is the file itself, streamed to disk: an import of any size */
       if (req.method === 'PUT') {

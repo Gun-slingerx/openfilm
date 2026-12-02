@@ -58,6 +58,18 @@ export function linkAllowed(real) {
   });
 }
 
+/** A timeline import records external links in its own document. A sibling film
+ * can address the same import relative to the outer project.
+ * @param {string} root @param {string} abs */
+function linkDocument(root, abs) {
+  const [folder, id, media] = relative(root, abs).split(sep);
+  if (folder !== 'timelines' || !/^tl-[a-f0-9]{32}$/.test(id) || media !== 'assets') return root;
+  const parent = join(root, folder);
+  const document = join(parent, id);
+  return lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()
+    && lstatSync(document, { throwIfNoEntry: false })?.isDirectory() ? document : root;
+}
+
 /**
  * Whether a project path that leads out of the project may be read: it is in the project's assets/ folder (or anywhere
  * in Saved, the person's own library, which is all media), and where it really leads is a place the person linked.
@@ -65,6 +77,7 @@ export function linkAllowed(real) {
  * @param {string} root @param {string} abs
  */
 export function readableLink(root, abs) {
+  root = linkDocument(root, abs);
   const back = relative(root, abs);
   if ((back.split(sep)[0] !== 'assets' && resolve(root) !== resolve(savedRoot())) || !back || back.startsWith('..') || isAbsolute(back)) return false;
   try { return linkAllowed(realpathSync.native(abs)); } catch { return false; }
@@ -125,7 +138,7 @@ export function mediaReference(root, abs) {
 
 /** An alias's actual source for reading. A local file restored at this path takes precedence. */
 export function referenceSource(/** @type {string} */ root, /** @type {string} */ abs) {
-  const match = mediaReference(root, abs);
+  const match = mediaReference(linkDocument(root, abs), abs);
   if (!match) return null;
   const { entry, tail } = match;
   try {

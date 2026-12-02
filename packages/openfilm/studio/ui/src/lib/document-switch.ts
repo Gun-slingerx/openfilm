@@ -13,7 +13,7 @@ export function documentShown(id: string): void { if (pending?.id === id) pendin
 export async function presentDocument(id: string, commit: () => void): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
   const ready = new Promise<void>((resolve) => {
-    const done = () => { console.log("SW done", id, performance.now()); clearTimeout(timer); if (pending?.id === id) pending = null; resolve(); };
+    const done = () => { clearTimeout(timer); if (pending?.id === id) pending = null; resolve(); };
     pending = { id, done };
     // Broken/unsupported previews cannot hold input forever. Their normal error UI remains visible.
     timer = setTimeout(done, 3500);
@@ -24,14 +24,14 @@ export async function presentDocument(id: string, commit: () => void): Promise<v
       // The compositor retains pixels, not a second playing iframe. No cross-fade,
       // no duplicate player, and the old editor is released during the commit.
       const transition = document.startViewTransition(commit);
+      const finished = transition.finished.catch(() => {});
       // Keep an explicit old-picture layer while the target paints; do not suspend
       // rendering in the update callback (the target iframe needs rendering too).
-      await transition.ready.catch((e) => { console.log("SW ready error", String(e)); });
-      console.log("SW ready", id, performance.now());
+      await transition.ready.catch(() => {});
       await transition.updateCallbackDone;
       await ready;
       transition.skipTransition();
-      await transition.finished.catch(() => {});
+      await finished;
     } else {
       commit(); await ready;
     }

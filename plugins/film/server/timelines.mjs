@@ -1,7 +1,6 @@
 // @ts-check
-/** Independent film documents in one project. No active timeline is stored on the server:
- * every operation names its target, so a late request cannot follow a tab switch.
- * Legacy projects are read as one timeline without changing any file. */
+/** Independent film documents in one project. A conversation remembers its last tab for
+ * navigation. Each edit targets an explicit document. Legacy films stay in place. */
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -17,7 +16,7 @@ import { clearPreviews } from './preview-cache.mjs';
 export const DEFAULT_TIMELINE = 'main';
 const INDEX = '.openfilm/timelines.json';
 const ID = /^(main|tl-[a-f0-9]{32})$/;
-/** @typedef {{ id: string, name: string, deleted?: boolean }} Timeline */
+/** @typedef {{ id: string, name: string, deleted?: boolean, conversation?: string, current?: boolean }} Timeline */
 /** @typedef {{ version: 1, revision: number, timelines: Timeline[] }} TimelineIndex */
 /** @type {Map<string, Promise<unknown>>} */
 const turns = new Map();
@@ -121,75 +120,126 @@ export async function readTimeline(root, id) {
 /** Creates an empty document or duplicates a film, sharing media but copying editable captions.
  * Writes the complete document before publishing its index entry. Failed preparation leaves
  * only an unreferenced new directory, never a broken entry or a modified source. */
-export function createTimeline(/** @type {string} */ root, /** @type {{ revision: number, name: string, from?: string }} */ ask) {
+export function createTimeline(/** @type {string} */ root, /** @type {{ revision: number, name: string, from?: string }} */ ask, active = DEFAULT_TIMELINE) {
   return serial(root, async () => {
     if (!ask || typeof ask !== 'object' || Array.isArray(ask)) throw new HttpError(400, 'A timeline request is required');
     const index = await readTimelines(root);
     checkRevision(index, ask.revision);
-    const name = validName(ask.name);
-    if (index.timelines.length >= 1000) throw new HttpError(409, 'Timeline limit reached');
-    const id = `tl-${randomUUID().replaceAll('-', '')}`;
-    const folder = timelineFolder(id);
-    const at = await safe(root, folder);
-    /** @type {import('./ops.mjs').FilmValue} */
-    let value = { stage: { ...EMPTY_FILM.stage }, tracks: [] };
-    let sourceRoot;
-    let template = '';
-    if (ask.from !== undefined) {
-      sourceRoot = await timelineRoot(root, ask.from);
-      const source = await readProjectFilm(sourceRoot);
-      if (!source.value || !source.doc) throw new HttpError(409, 'Source timeline is unreadable');
-      value = structuredClone(source.value);
-      const sourceFolder = timelineFolder(ask.from);
-      template = `${headFrom(source.text, folder, sourceFolder)}<body></body></html>`;
-      const rebase = (/** @type {string} */ src) => srcInto(srcOutOf(src, sourceFolder), folder);
-      for (const track of value.tracks) {
-        for (const clip of track.clips) {
-          clip.src = rebase(clip.src);
-          if (typeof clip.style === 'string') clip.style = clip.style.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${rebase(src)}${q})`);
-        }
-        if (track.captions) {
-          const src = track.captions.src;
-          if (/^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(src)) throw new HttpError(409, 'Copy captions into the project before duplicating this timeline');
-          const source = await realpath(resolve(sourceRoot, src));
-          const within = relative(await realpath(root), source);
-          if (within === '..' || within.startsWith(`..${sep}`) || !within) throw new HttpError(409, 'Caption file is outside the project');
-          const caption = `captions/${randomUUID()}.vtt`;
-          await mkdir(join(at, 'captions'), { recursive: true });
-          await writeAtomic(join(at, caption), await readFile(source));
-          track.captions.src = caption;
-        }
+    const group = entryOf(index, active, true).conversation;
+    if (ask.from !== undefined) requireGroup(index, active, ask.from);
+    return appendTimeline(root, index, ask, group);
+  });
+}
+
+/** @param {string} root @param {TimelineIndex} index @param {{name:string, from?:string}} ask @param {string} [conversation] */
+async function appendTimeline(root, index, ask, conversation) {
+  const name = validName(ask.name);
+  if (index.timelines.length >= 1000) throw new HttpError(409, 'Timeline limit reached');
+  const id = `tl-${randomUUID().replaceAll('-', '')}`;
+  const folder = timelineFolder(id);
+  const at = await safe(root, folder);
+  /** @type {import('./ops.mjs').FilmValue} */
+  let value = { stage: { ...EMPTY_FILM.stage }, tracks: [] };
+  let sourceRoot;
+  let template = '';
+  if (ask.from !== undefined) {
+    sourceRoot = await timelineRoot(root, ask.from);
+    const source = await readProjectFilm(sourceRoot);
+    if (!source.value || !source.doc) throw new HttpError(409, 'Source timeline is unreadable');
+    value = structuredClone(source.value);
+    const sourceFolder = timelineFolder(ask.from);
+    template = `${headFrom(source.text, folder, sourceFolder)}<body></body></html>`;
+    const rebase = (/** @type {string} */ src) => srcInto(srcOutOf(src, sourceFolder), folder);
+    for (const track of value.tracks) {
+      for (const clip of track.clips) {
+        clip.src = rebase(clip.src);
+        if (typeof clip.style === 'string') clip.style = clip.style.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${rebase(src)}${q})`);
+      }
+      if (track.captions) {
+        const src = track.captions.src;
+        if (/^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(src)) throw new HttpError(409, 'Copy captions into the project before duplicating this timeline');
+        const source = await realpath(resolve(sourceRoot, src));
+        const within = relative(await realpath(root), source);
+        if (within === '..' || within.startsWith(`..${sep}`) || !within) throw new HttpError(409, 'Caption file is outside the project');
+        const caption = `captions/${randomUUID()}.vtt`;
+        await mkdir(join(at, 'captions'), { recursive: true });
+        await writeAtomic(join(at, caption), await readFile(source));
+        track.captions.src = caption;
       }
     }
-    await mkdir(at, { recursive: true });
-    await writeAtomic(join(at, 'film.html'), filmHtml(value, template));
-    if (sourceRoot) {
-      await patchProjectSettings(at, await readProjectSettings(sourceRoot));
-      for (const file of ['subtitles.json', 'markers.json']) {
-        let contents;
-        try { contents = await readFile(await safe(sourceRoot, `.openfilm/${file}`)); }
-        catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') continue; throw e; }
-        await mkdir(join(at, '.openfilm'), { recursive: true });
-        await writeAtomic(join(at, '.openfilm', file), contents);
-      }
+  }
+  await mkdir(at, { recursive: true });
+  await writeAtomic(join(at, 'film.html'), filmHtml(value, template));
+  if (sourceRoot) {
+    await patchProjectSettings(at, await readProjectSettings(sourceRoot));
+    for (const file of ['subtitles.json', 'markers.json']) {
+      let contents;
+      try { contents = await readFile(await safe(sourceRoot, `.openfilm/${file}`)); }
+      catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') continue; throw e; }
+      await mkdir(join(at, '.openfilm'), { recursive: true });
+      await writeAtomic(join(at, '.openfilm', file), contents);
     }
-    const timeline = { id, name };
-    const next = { ...index, revision: index.revision + 1, timelines: [...index.timelines, timeline] };
-    await saveIndex(root, next);
-    return { ...next, created: timeline };
+  }
+  const timeline = { id, name, ...(conversation ? { conversation } : {}) };
+  const next = { ...index, revision: index.revision + 1, timelines: [...index.timelines, timeline] };
+  await saveIndex(root, next);
+  return { ...next, created: timeline };
+}
+
+/** @param {TimelineIndex} index @param {string} active @param {string} target */
+export function requireGroup(index, active, target) {
+  if (entryOf(index, active, true).conversation !== entryOf(index, target, true).conversation) throw new HttpError(404, 'No such timeline in this conversation');
+}
+
+/** @param {TimelineIndex} index @param {string} active */
+export function conversationIndex(index, active) {
+  const group = entryOf(index, active, true).conversation;
+  return { ...index, timelines: index.timelines.filter(item => item.conversation === group) };
+}
+
+/** @param {string} root @param {string} active @param {string} conversation */
+export function conversationTimeline(root, active, conversation) {
+  if (typeof conversation !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(conversation)) throw new HttpError(400, 'Invalid conversation id');
+  return serial(root, async () => {
+    const index = await readTimelines(root);
+    const live = index.timelines.filter(item => !item.deleted && item.conversation === conversation);
+    if (live.length) return (live.find(item => item.current) ?? live[0]).id;
+    if (index.timelines.every(item => !item.conversation)) {
+      const initial = index.timelines.find(item => item.id === active && !item.deleted) ?? index.timelines.find(item => !item.deleted);
+      for (const item of index.timelines) { item.conversation = conversation; item.current = item === initial; }
+      await saveIndex(root, index);
+      return /** @type {Timeline} */ (initial).id;
+    }
+    return (await appendTimeline(root, index, {name: '时间线 01'}, conversation)).created.id;
+  });
+}
+
+/** @param {string} root @param {string} active @param {string} target */
+export function selectTimeline(root, active, target) {
+  return serial(root, async () => {
+    const index = await readTimelines(root);
+    requireGroup(index, active, target);
+    const entry = entryOf(index, target);
+    const at = await timelineRoot(root, target);
+    if (entry.conversation && !entry.current) {
+      for (const item of index.timelines) if (item.conversation === entry.conversation) item.current = item === entry;
+      await saveIndex(root, index);
+    }
+    return at;
   });
 }
 
 /** Deletion is a tombstone, so undo never reconstructs media or overwrites another document.
  * Permanent cleanup is a separate operation; no shared assets are touched here. */
-export function updateTimeline(/** @type {string} */ root, /** @type {string} */ id, /** @type {{ revision: number, name?: string, deleted?: boolean }} */ ask) {
+export function updateTimeline(/** @type {string} */ root, /** @type {string} */ id, /** @type {{ revision: number, name?: string, deleted?: boolean }} */ ask, active = id) {
   return serial(root, async () => {
     if (!ask || typeof ask !== 'object' || Array.isArray(ask)) throw new HttpError(400, 'A timeline request is required');
     const index = await readTimelines(root);
     checkRevision(index, ask.revision);
+    requireGroup(index, active, id);
     const entry = entryOf(index, id, true);
     if (ask.deleted !== undefined && typeof ask.deleted !== 'boolean') throw new HttpError(400, 'deleted must be boolean');
-    if (ask.deleted && !entry.deleted && index.timelines.filter((item) => !item.deleted).length === 1) throw new HttpError(409, 'Keep at least one timeline');
+    if (ask.deleted && !entry.deleted && conversationIndex(index, id).timelines.filter((item) => !item.deleted).length === 1) throw new HttpError(409, 'Keep at least one timeline');
     const changed = { ...entry, ...(ask.name !== undefined ? { name: validName(ask.name) } : {}), ...(ask.deleted !== undefined ? { deleted: ask.deleted } : {}) };
     const next = { ...index, revision: index.revision + 1, timelines: index.timelines.map((item) => item.id === id ? changed : item) };
     await saveIndex(root, next);

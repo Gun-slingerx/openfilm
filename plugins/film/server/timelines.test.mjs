@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createExports, projectFiles } from './exports.mjs';
 import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 import { filmHtml } from '../lib/film-doc.mjs';
-import { createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
+import { conversationTimeline, conversationIndex, selectTimeline, createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
 import { previewKey } from './preview-cache.mjs';
 import { listFiles } from 'openfilm/kernel/server/files';
 import { bringClip } from './saved-clips.mjs';
@@ -23,6 +23,27 @@ test('legacy listing does not write or migrate any file', async (t) => {
   const root = await project(t);
   assert.equal((await readTimelines(root)).timelines[0].id, 'main');
   assert.deepEqual(await readdir(root), ['film.html']);
+});
+
+test('conversations own independent editable documents and remember their current timelines', async (t) => {
+  const root = await project(t);
+  const before = await readFile(join(root, 'film.html'));
+  const old = (await createTimeline(root, {revision: 0, name: 'Existing'})).created.id;
+  assert.equal(await conversationTimeline(root, old, 'first'), old);
+  const [b, repeated] = await Promise.all([1, 2].map(() => conversationTimeline(root, old, 'second')));
+  assert.equal(repeated, b);
+  const index = await readTimelines(root);
+  assert.deepEqual(conversationIndex(index, old).timelines.map(t => t.id), ['main', old]);
+  assert.deepEqual(conversationIndex(index, b).timelines.map(t => t.id), [b]);
+  const second = await readTimeline(root, b);
+  assert.equal(second.value.tracks.flatMap(t => t.clips).length, 0);
+  await editTimeline(root, b, second.rev, [{op: 'insert', clip: {id: 'second-only', src: '../../assets/b.mp4'}}]);
+  await assert.rejects(selectTimeline(root, old, b), /No such timeline/);
+  await assert.rejects(updateTimeline(root, b, {revision: index.revision, deleted: true}), /at least one/);
+  await selectTimeline(root, old, 'main');
+  assert.equal(await conversationTimeline(root, b, 'first'), 'main');
+  assert.equal(await conversationTimeline(root, 'main', 'second'), b);
+  assert.deepEqual(await readFile(join(root, 'film.html')), before);
 });
 
 test('independent edits cannot change the original document; stable internal scope', async (t) => {

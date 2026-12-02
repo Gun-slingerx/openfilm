@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelEntry, modelOn, modelReady } from '../../../src/local-models.mjs';
 import { nodeProgram } from '../../../src/node-program.mjs';
-import { ffmpeg } from '../../../src/media-tools.mjs';
+import { createInterface } from 'node:readline';
 import { landing, madePicture, needed, round } from './common.mjs';
 
 /** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb */
@@ -46,16 +46,17 @@ let have = null;
 const now = () => (have ??= usable());
 
 /** A model run (local-run.mjs, on OpenFilm's Node), stopped with `signal`; what it printed, or a sentence saying why it failed. */
-function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal) {
+function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal, /** @type {((line: string) => void) | undefined} */ onStatus = undefined) {
   const node = nodeProgram();
   return new Promise((done, fail) => {
-    execFile(node.command, [node.file(RUN), ...args], { signal, maxBuffer: 64 << 20, windowsHide: true, env: node.env }, (e, stdout) => {
+    const child = execFile(node.command, [node.file(RUN), ...args], { signal, maxBuffer: 64 << 20, windowsHide: true, env: node.env }, (e, stdout) => {
       const line = String(stdout).trim().split('\n').at(-1) ?? '';
       let out = null;
       try { out = JSON.parse(line); } catch { /* it died before it said */ }
       if (out && !out.error) done(out);
       else fail(new Error(out?.error ?? (signal.aborted ? 'stopped' : `the model stopped: ${e?.message ?? 'no answer'}`)));
     });
+    if (onStatus && child.stderr) createInterface({ input: child.stderr }).on('line', onStatus);
   });
 }
 
@@ -80,10 +81,18 @@ export default {
       if (verb === 'asr') {
         const src = needed(args, 'src');
         const samples = join(tmp, 'speech.f32');
-        ctx.say(`Transcribing on this computer with ${model.name}…`);
-        await ffmpeg(['-i', join(ctx.root, src), '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', samples], { what: 'reading the speech' }).done;
-        const seconds = (await readFile(samples)).length / 4 / 16000;
-        const { text, words } = /** @type {{ text: string, words: { token: string, start: number, end: number }[] }} */ (await runLocal(['asr', model.id, samples], ctx.signal));
+        let queued = false;
+        const { text, words, seconds } = await runLocal(['asr', model.id, samples, join(ctx.root, src)], ctx.signal, (line) => {
+          if (line === 'openfilm-asr:queued') {
+            queued = true;
+            ctx.setQueued?.(true);
+            ctx.say('等待本地转写，前面的素材完成后将自动开始。');
+          }
+          if (line === 'openfilm-asr:started') {
+            if (queued) ctx.setQueued?.(false);
+            ctx.say(`Transcribing on this computer with ${model.name}…`);
+          }
+        });
         return {
           files: [],
           index: [{ src, dur: round(seconds), text, words, transcribed: true }],

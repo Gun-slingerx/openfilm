@@ -151,7 +151,7 @@ function useConversationLists(projectKeys: string, shownAgain: number) {
   }, [bridge, projectKeys, read, shownAgain]);
 
   return {
-    list: (id: string) => current?.projectId === id ? current : lists.get(id),
+    list: (id: string) => current && (current.projectId === id || current.ownerProjectId === id) ? current : lists.get(id),
     refresh: (id: string) => { if (bridge?.get()?.projectId !== id) read([id]); },
   };
 }
@@ -214,7 +214,7 @@ function ConversationRow({ projectId, session, active, draft = false, onOpen, on
   </div>;
 }
 
-export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchived, onRename, onSearch, footer }: {
+export function ProjectNavigator({ projectId: documentId, onDismiss, page, onPage, onArchived, onRename, onSearch, footer }: {
   projectId: string;
   onDismiss(): void;
   page: SidePage | null;
@@ -230,6 +230,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
 }) {
   const t = useT();
   const { tabs, self } = useHostTabs();
+  const projectId = tabs.find(tab => tab.id === self)?.ownerProjectId ?? documentId;
   const [projects, setProjects] = React.useState<Project[]>(keptProjects);
   const [failed, setFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -251,7 +252,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   const shownAgain = useShownAgain();
   /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
      every page's list is the same, so going from one to another never changes it */
-  const tabProjects = tabs.map(tab => tab.projectId).join('\n');
+  const tabProjects = tabs.map(tab => tab.ownerProjectId ?? tab.projectId).join('\n');
   const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && !project.missing)), []);
   React.useEffect(() => {
     let live = true;
@@ -346,8 +347,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
   // Open projects retain their native tab order, followed by the rest of the project library.
   const projectsById = new Map(projects.map(project => [project.id, project]));
   const rows: { id: string; name: string; path?: string; tab?: HostTab }[] = tabs.map(tab => {
-    const project = projectsById.get(tab.projectId);
-    return { id: tab.projectId, name: project?.name || tab.title || t('project.untitled'), path: project?.path, tab };
+    const owner = tab.ownerProjectId ?? tab.projectId;
+    const project = projectsById.get(owner);
+    return { id: owner, name: project?.name || tab.title || t('project.untitled'), path: project?.path, tab };
   });
   const openIds = new Set(rows.map(row => row.id));
   for (const project of projects) {

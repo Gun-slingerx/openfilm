@@ -355,15 +355,24 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
  * own (cover.mjs), else absent.
  */
 const isTimelineScope = (/** @type {string} */ path) => basename(dirname(path)) === 'timelines' && /^tl-[a-f0-9]{32}$/.test(basename(path));
-const documentName = (/** @type {string} */ path) => {
-  if (isTimelineScope(path)) {
-    try {
-      const index = JSON.parse(readFileSync(join(dirname(dirname(path)), '.openfilm/timelines.json'), 'utf8'));
-      const entry = index.timelines.find((/** @type {{id: string, name: string}} */ item) => item.id === basename(path));
-      if (typeof entry?.name === 'string') return `${basename(dirname(dirname(path)))} · ${entry.name}`;
-    } catch { /* missing metadata is diagnosed when opening the document */ }
+const documentLabels = (/** @type {string} */ path) => {
+  const nested = isTimelineScope(path);
+  const owner = nested ? dirname(dirname(path)) : path;
+  const name = basename(path);
+  try {
+    const index = JSON.parse(readFileSync(join(owner, '.openfilm/timelines.json'), 'utf8'));
+    const id = nested ? name : 'main';
+    const entry = index.timelines.find((/** @type {{id: string}} */ item) => item.id === id);
+    if (typeof entry?.name === 'string') return {
+      name: nested ? `${basename(owner)} · ${entry.name}` : name, timelineName: entry.name,
+    };
+  } catch (error) {
+    // A film opens on its implicit main timeline before it writes its first index.
+    if (!nested && /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT' && existsSync(join(path, 'film.html'))) {
+      return { name, timelineName: '时间线 01' };
+    }
   }
-  return basename(path);
+  return { name };
 };
 const describe = (/** @type {Recent} */ r) => {
   const created = statSync(r.path, { throwIfNoEntry: false });
@@ -372,7 +381,7 @@ const describe = (/** @type {Recent} */ r) => {
   const duration = typeof told === 'number' && Number.isFinite(told) ? told : null;
   const cover = coverAt(r.path);
   return {
-    id: r.id, path: r.path, name: documentName(r.path), openedAt: r.openedAt, missing: gone,
+    id: r.id, path: r.path, ...documentLabels(r.path), openedAt: r.openedAt, missing: gone,
     ...(gone ? { missingReason: 'folder' } : {}),
     createdAt: created ? Math.round(created.birthtimeMs || created.ctimeMs) : r.openedAt,
     ...(duration != null ? { duration } : {}),
@@ -425,7 +434,18 @@ export async function listProjects({ listedOnly = false, includeParts = false } 
        its project, not listed (parts.mjs) */
     /* a project of an earlier OpenFilm: Studio's folder in it moved to where it is now, before it is described */
     for (const r of state.recent) settleEarlierDir(r.path);
-    return state.recent.filter((r) => !(listedOnly && r.unlisted) && (includeParts || outerProject(r.path) === resolve(r.path))).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
+    const lastVisit = new Map();
+    if (!includeParts) for (const entry of state.recent) {
+      if (isTimelineScope(entry.path)) {
+        const owner = dirname(dirname(entry.path));
+        lastVisit.set(owner, Math.max(lastVisit.get(owner) ?? 0, entry.openedAt));
+      }
+    }
+    return state.recent.filter(r => !(listedOnly && r.unlisted)
+      && (includeParts || (!isTimelineScope(r.path) && outerProject(r.path) === resolve(r.path))))
+      .map(r => describe({ ...r, openedAt: Math.max(r.openedAt, lastVisit.get(r.path) ?? 0),
+        folderId: r.folderId && folders.has(r.folderId) ? r.folderId : undefined }))
+      .sort((a, b) => b.openedAt - a.openedAt);
   });
 }
 

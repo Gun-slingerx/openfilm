@@ -102,7 +102,7 @@ export function setLastSession(project: string, id: string) {
   const chat = record(project);
   if (chat.last === id) return;
   chat.last = id;
-  writeSessions(project);
+  flushSessions(project);
 }
 
 export const chatTurns = (project: string): SavedTurn[] => record(project).turns;

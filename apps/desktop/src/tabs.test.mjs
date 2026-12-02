@@ -128,3 +128,13 @@ test('a project is gone for its tab when it is off the list or its folder is; a 
   tabs.closeProjects(tabs.list().map((t) => t.projectId).filter((id) => projectGone(projects, id)));
   assert.deepEqual(tabs.list().map((t) => t.projectId).sort(), ['here', 'rewriting']);
 });
+
+test('timeline switching retains conversation owner across restart', () => {
+ const tabs = createTabs(); const tab = tabs.open({projectId:'root'});
+ tabs.setAgents(['root']); tabs.document(tab.id, 'child', 'root');
+ assert.equal(tabs.open({projectId:'root'}).id, tab.id);
+ assert.equal(tabs.get(tab.id).working, true);
+ const restored = createTabs({saved:tabs.saved()});
+ assert.equal(restored.open({projectId:'root'}).projectId, 'child');
+ assert.equal(restored.list().length,1);
+});

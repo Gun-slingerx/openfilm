@@ -1,26 +1,52 @@
 // @ts-check
-import { readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
+import { conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
 import { openProject } from 'openfilm/plugin-server';
 import { readProjectSettings } from './project-settings.mjs';
 import { EditError } from './ops.mjs';
 
 /** Explicit targets only; the ordinary film routes remain bound to the original film.html.
  * @param {import('openfilm/plugin-server').PluginStudio} studio
+ * @param {(id: string) => unknown} [busy]
  * @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
-export function timelineRoutes(studio) {
+export function timelineRoutes(studio, busy = () => null) {
   const scope = async (/** @type {string} */ id) => timelineOwner((await studio.project(id)).path, true);
-  const root = async (/** @type {string} */ id) => (await scope(id)).root;
+  const root = async (/** @type {string} */ id, /** @type {string} */ target) => {
+    const owner = await scope(id);
+    requireGroup(await readTimelines(owner.root), owner.id, target);
+    return owner.root;
+  };
   return {
+    'POST /projects/:project/conversation-document': async ({ params, req }) => {
+      const owner = await scope(params.project);
+      const { conversation } = await studio.readJson(req);
+      const id = await conversationTimeline(owner.root, owner.id, conversation);
+      return { project: await openProject(await timelineRoot(owner.root, id), { create: false }) };
+    },
     'GET /projects/:project/timelines': async ({ params }) => {
       const owner = await scope(params.project);
-      return { ...(await readTimelines(owner.root)), active: owner.id, owner: owner.root };
+      return { ...conversationIndex(await readTimelines(owner.root), owner.id), active: owner.id, owner: owner.root };
     },
-    'POST /projects/:project/timelines': async ({ params, req }) => createTimeline(await root(params.project), await studio.readJson(req)),
-    'PATCH /projects/:project/timelines/:timeline': async ({ params, req }) => updateTimeline(await root(params.project), params.timeline, await studio.readJson(req)),
-    'GET /projects/:project/timelines/:timeline/film': async ({ params }) => readTimeline(await root(params.project), params.timeline),
-    'POST /projects/:project/timelines/:timeline/open': async ({ params }) => ({ project: await openProject(await timelineRoot(await root(params.project), params.timeline), { create: false }) }),
+    'POST /projects/:project/timelines': async ({ params, req }) => {
+      const owner = await scope(params.project);
+      const result = await createTimeline(owner.root, await studio.readJson(req), owner.id);
+      return { ...conversationIndex(result, owner.id), created: result.created };
+    },
+    'PATCH /projects/:project/timelines/:timeline': async ({ params, req }) => {
+      const at = await root(params.project, params.timeline);
+      const change = await studio.readJson(req);
+      if (change?.deleted === true) {
+        const target = await openProject(await timelineRoot(at, params.timeline), { create: false });
+        if (busy(target.id)) throw new studio.HttpError(409, '请先停止该时间线的导出任务，再删除时间线');
+      }
+      return conversationIndex(await updateTimeline(at, params.timeline, change), params.timeline);
+    },
+    'GET /projects/:project/timelines/:timeline/film': async ({ params }) => readTimeline(await root(params.project, params.timeline), params.timeline),
+    'POST /projects/:project/timelines/:timeline/open': async ({ params }) => {
+      const owner = await scope(params.project);
+      return { project: await openProject(await selectTimeline(owner.root, owner.id, params.timeline), { create: false }) };
+    },
     'POST /projects/:project/timelines/:timeline/edit': async ({ params, req }) => {
-      const at = await root(params.project);
+      const at = await root(params.project, params.timeline);
       const { base, ops, undo } = await studio.readJson(req);
       if (typeof base !== 'string' || !Array.isArray(ops)) throw new studio.HttpError(400, 'Timeline edits require base and ops');
       try { return await editTimeline(at, params.timeline, base, ops, undo === true); }
@@ -30,7 +56,7 @@ export function timelineRoutes(studio) {
         throw new studio.HttpError(e.kind === 'conflict' ? 409 : 422, e.message, { rev: now.rev, doc: now.doc });
       }
     },
-    'GET /projects/:project/timelines/:timeline/settings': async ({ params }) => ({ settings: await readProjectSettings(await timelineRoot(await root(params.project), params.timeline)) }),
-    'PATCH /projects/:project/timelines/:timeline/settings': async ({ params, req }) => ({ settings: await updateTimelineSettings(await root(params.project), params.timeline, await studio.readJson(req)) }),
+    'GET /projects/:project/timelines/:timeline/settings': async ({ params }) => ({ settings: await readProjectSettings(await timelineRoot(await root(params.project, params.timeline), params.timeline)) }),
+    'PATCH /projects/:project/timelines/:timeline/settings': async ({ params, req }) => ({ settings: await updateTimelineSettings(await root(params.project, params.timeline), params.timeline, await studio.readJson(req)) }),
   };
 }

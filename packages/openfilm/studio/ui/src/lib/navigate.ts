@@ -35,7 +35,7 @@ export function openProject(projectId: string): void {
 let documentSwitch: Promise<void> | null = null;
 export async function openDocument(projectId: string): Promise<void> {
   // A second tab click cannot race native identity, the route or preview ownership.
-  if (documentSwitch) return documentSwitch;
+  while (documentSwitch) await documentSwitch.catch(() => {});
   const work = async () => {
     const signal = AbortSignal.timeout(8000);
     const [read, files] = await Promise.all([api.read(projectId, signal), api.files(projectId, signal)]);

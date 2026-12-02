@@ -190,10 +190,12 @@ let conversationAction: { projectId: string; select: (id: string | null, message
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
+  if (request.projectId === project.get()?.conversationOwner?.id) request = { ...request, projectId: project.get()!.id };
   if (request.projectId === projectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
 function selectConversation(request: {projectId: string; sessionId: string | null; message?: string}) {
+  if (request.projectId === project.get()?.conversationOwner?.id) request = { ...request, projectId: project.get()!.id };
   if (request.projectId !== projectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
@@ -204,6 +206,7 @@ native.conversations.onSelect(selectConversation);
 /* the chat's conversations, for this page's sidebar, and told to the app for the other tabs' (only when they change) */
 let publishedChats: { projectId: string; told: string } | null = null;
 function publishConversations(next: HostProjectConversations | null) {
+  if (next) next = { ...next, ownerProjectId: project.get()?.conversationOwner?.id ?? next.projectId };
   conversationList.set(next);
   if (next) {
     const { projectId: id, ...list } = next;
@@ -220,13 +223,23 @@ function publishConversations(next: HostProjectConversations | null) {
 let projectReady: Promise<void> = Promise.resolve();
 let projectRequest = 0;
 const projectId = () => /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? null;
-function projectChanged(next: Project, request?: number) {
+async function projectChanged(next: Project, request?: number) {
   if (next.id !== projectId()) return;
   if (request === undefined) projectRequest += 1;
   else if (request !== projectRequest) return;
+  const mine = projectRequest;
+  const ownerPath = next.path.replace(/[\\/]timelines[\\/]tl-[a-f0-9]{32}$/, '');
+  if (ownerPath !== next.path && !next.conversationOwner) {
+    const previous = project.get();
+    const known = previous?.conversationOwner ?? previous;
+    const owner = known?.path === ownerPath ? known : await fetch('/api/projects?all=1&parts=1')
+      .then(r => r.json()).then((body: { projects: Project[] }) => body.projects.find(p => p.path === ownerPath)).catch(() => null);
+    if (!owner || mine !== projectRequest || next.id !== projectId()) return;
+    next = { ...next, conversationOwner: { id: owner.id, name: owner.name, path: owner.path } };
+  }
   const current = project.get();
-  if (current?.id === next.id && current.name === next.name && current.path === next.path) return;
-  project.set({ id: next.id, name: next.name, path: next.path });
+  if (current?.id === next.id && current.name === next.name && current.timelineName === next.timelineName && current.path === next.path) return;
+  project.set(next);
 }
 async function follow() {
   /* Reads from before a rename or a previous visit cannot restore an old folder. */
@@ -234,12 +247,13 @@ async function follow() {
   const id = projectId();
   if (!id) return; // Keep the chat mounted while the project list covers it.
   try {
-    const res = await fetch('/api/projects');
+    const res = await fetch('/api/projects?all=1&parts=1');
     const body = await res.json() as { projects?: Project[] };
     const found = body.projects?.find((p) => p.id === id);
-    if (found) projectChanged(found, request);
+    if (found) await projectChanged(found, request);
   } catch { /* told next time the address changes */ }
 }
+window.addEventListener('openfilm:timeline-renamed', () => { projectReady = follow(); });
 for (const method of ['pushState', 'replaceState'] as const) {
   const original = history[method].bind(history);
   history[method] = (...args: Parameters<History['pushState']>) => { original(...args); projectReady = follow(); place(); };
@@ -374,11 +388,11 @@ export const host: StudioHost = {
     subscribe: conversationList.on,
     list: async id => {
       const current = conversationList.get();
-      return current?.projectId === id ? current : native.conversations.list(id);
+      return current && (current.projectId === id || current.ownerProjectId === id) ? current : native.conversations.list(id);
     },
     listMany: native.conversations.listMany,
     open: async (id, sessionId) => {
-      if (id !== projectId()) return native.conversations.open(id, sessionId);
+      if (id !== projectId() && id !== project.get()?.conversationOwner?.id) return native.conversations.open(id, sessionId);
       selectConversation({ projectId: id, sessionId });
       return true;
     },
@@ -520,7 +534,12 @@ const ready = hello.then((h) => {
   },
   onTheme: theme.on,
   onLanguage: language.on,
-  onProject: (listener: Listener<Project>) => project.on((p) => { if (p) listener(p); }),
+  onProject: (listener: Listener<Project>) => {
+    const stop = project.on(p => { if (p) listener(p); });
+    const current = project.get();
+    if (current) listener(current);
+    return stop;
+  },
   publishConversations: publishConversations,
   conversationManagerSlot: managerSlot.get,
   onConversationManagerSlot: managerSlot.on,
@@ -586,10 +605,9 @@ const ready = hello.then((h) => {
   draftRefsInStudio: (references: Reference[]) => command?.({ type: 'draft-references', references }),
   onStudioHover: hover.on,
   /* the project's files, for the @ menu: Studio's own listing (this page is Studio's, so its API is too) */
-  async projectFiles() {
-    const id = project.get()?.id;
+  async projectFiles(id = project.get()?.id) {
     if (!id) return { files: [] };
-    try { return await (await fetch(`/api/projects/${encodeURIComponent(id)}/files`)).json(); } catch { return { files: [] }; }
+    try { const response = await fetch(`/api/projects/${encodeURIComponent(id)}/files`, { signal: AbortSignal.timeout(4000) }); return response.ok ? await response.json() : { files: [] }; } catch { return { files: [] }; }
   },
   setChatWidth: (width: number, done?: boolean) => setChatWidth(width, done === true),
   setChatOpen,

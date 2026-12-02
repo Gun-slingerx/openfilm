@@ -781,6 +781,19 @@ export function ProjectView({ projectId, onProject }: {
   }, [selectedKeys, storedSelectedKeys]);
   const selectedKeysRef = React.useRef(selectedKeys);
   selectedKeysRef.current = selectedKeys;
+  const saveBeforeLeave = async () => {
+    pauseRef.current();
+    await film.flush();
+    keepDocumentView(projectId, { timeMs: timeRef.current, selected: selectedKeysRef.current });
+    const view = documentView(projectId);
+    await filmApi.saveView(projectId, { ...view, selected: [...(view.selected ?? [])] });
+  };
+  React.useEffect(() => {
+    const leave = (event: Event) => (event as CustomEvent<Promise<void>[]>).detail.push(saveBeforeLeave());
+    window.addEventListener('openfilm:leave-document', leave);
+    return () => window.removeEventListener('openfilm:leave-document', leave);
+  }, [projectId, film.flush]);
+
   const selectedBlocks = React.useMemo(() => {
     const keys = new Set(selectedKeys);
     return blocksRef.current.filter((b) => keys.has(b.clipId ?? b.id));
@@ -5277,10 +5290,11 @@ export function ProjectView({ projectId, onProject }: {
                           height: `${(frameBox.inner.h / frameBox.h) * 100}%`,
                         }}>
                           <Preview ref={preview} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
-                            onInfo={onInfo} onKey={previewKey} onError={(error) => { setPreviewError(error); documentShown(projectId); }} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
+                            onInfo={onInfo} onKey={previewKey} onError={(error) => { setPreviewError(error); if (error) documentShown(projectId); }} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
                             filmUnavailable={filmProblem !== null} managed revision={previewRevision} onRevisionNeeded={film.refresh}
                             onSpans={onSpans}
-                            onShown={() => { setPageShown((n) => n + 1); documentShown(projectId); }}>
+                            onPictureReady={() => documentShown(projectId)}
+                            onShown={() => setPageShown((n) => n + 1)}>
                             {/* grading, the picture is looked at, not arranged: no picking or moving layers on it */}
                             {!fullscreen ? (
                               <FilmStageSelect
@@ -5491,13 +5505,7 @@ export function ProjectView({ projectId, onProject }: {
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
                 {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
-                  {(!loaded.outer || loaded.outer.kind === 'timeline') && <TimelineTabs projectId={projectId} beforeLeave={async () => {
-                    pauseRef.current();
-                    await film.flush();
-                    keepDocumentView(projectId, { timeMs: timeRef.current, selected: selectedKeysRef.current });
-                    const view = documentView(projectId);
-                    await filmApi.saveView(projectId, { ...view, selected: [...(view.selected ?? [])] });
-                  }} />}
+                  {(!loaded.outer || loaded.outer.kind === 'timeline') && <TimelineTabs projectId={projectId} beforeLeave={saveBeforeLeave} />}
                   <Timeline
                     documentId={projectId}
                     keepMainOnResize={own.places.timeline?.size != null || own.free != null}

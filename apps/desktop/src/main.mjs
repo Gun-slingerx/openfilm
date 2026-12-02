@@ -388,10 +388,25 @@ function showTab(id) {
   return shown;
 }
 
-/** A project's tab (in front if it is open already). */
-function newTab(projectId) {
+/** The desktop has one tab per project, including requests addressed to a timeline by an agent. */
+function projectOwner(projects, id) {
+  const document = projects.find(p => p.id === id);
+  if (!document || !/^tl-[a-f0-9]{32}$/.test(basename(document.path)) || basename(dirname(document.path)) !== 'timelines') return document;
+  return projects.find(p => p.path === dirname(dirname(document.path))) ?? document;
+}
+
+async function newTab(projectId) {
   if (!tabs || typeof projectId !== 'string' || !projectId) return;
-  showTab(tabs.open({ projectId }).id);
+  const current = tabs.byProject(projectId);
+  if (current) return showTab(current.id);
+  const { projects } = await studioApi(ALL_PROJECTS);
+  const owner = projectOwner(projects, projectId);
+  if (!owner || projectGone(projects, projectId)) return;
+  const existing = tabs.byProject(owner.id);
+  if (existing) return showTab(existing.id);
+  const tab = tabs.open({ projectId, title: owner.name });
+  if (projectId !== owner.id) tabs.document(tab.id, projectId, owner.id);
+  return showTab(tab.id);
 }
 
 /** Let a tab's page go: closed, or behind too long (the tab stays). */
@@ -461,7 +476,7 @@ function openInTabs(to) {
   if (to === lastOpen.to && Date.now() - lastOpen.at < 2000) return;
   lastOpen = { to, at: Date.now() };
   const projectId = /^\/projects\/([\w-]+)/.exec(to)?.[1] ?? null;
-  if (projectId) newTab(projectId);
+  if (projectId) return newTab(projectId);
 }
 
 /**
@@ -471,13 +486,30 @@ function openInTabs(to) {
 async function openTabs() {
   const listed = (await studioApi(ALL_PROJECTS).catch(() => null))?.projects;
   const projects = listed?.filter((p) => !projectGone(listed, p.id)) ?? [];
-  tabs = createTabs({ saved: state.tabs ?? null });
+  let saved = state.tabs ?? null;
+  if (listed && saved?.tabs) {
+    const groups = new Map();
+    const activeId = saved.tabs[saved.active]?.projectId;
+    for (const t of saved.tabs) {
+      if (projectGone(projects, t.projectId)) continue;
+      const owner = projectOwner(projects, t.projectId);
+      if (!groups.has(owner.id) || t.projectId === activeId) groups.set(owner.id,
+        { ...t, ownerProjectId: owner.id, title: owner.name });
+    }
+    const restored = [...groups.values()];
+    const at = restored.findIndex(t => t.projectId === activeId);
+    saved = { tabs: restored, active: saved.active === -1 ? -1 : Math.max(0, at) };
+  }
+  tabs = createTabs({ saved });
   /* A failed project-list request leaves the saved tabs available for another try. */
   if (listed) {
     const known = new Set(projects.map((p) => p.id));
     tabs.closeProjects(tabs.list().map((t) => t.projectId).filter((id) => !known.has(id)));
   }
-  if (!tabs.list().length && !state.tabs && projects[0]) tabs.open({ projectId: projects[0].id, title: projects[0].name });
+  if (!tabs.list().length && !state.tabs && projects[0]) {
+    const owner = projectOwner(projects, projects[0].id);
+    tabs.open({ projectId: owner.id, title: owner.name });
+  }
   const front = tabs.activeId();
   if (front) void Promise.resolve(showTab(front)).then(() => warmTabs());
   else { showPage(HOME); tellTabs(); }
@@ -656,7 +688,7 @@ async function noticeTurn({ kind, agent, cwd, meta, error }) {
     focusWindow();
     void (async () => {
       if (!projectPaths.has(cwd)) projectPaths = new Map((await studioApi(ALL_PROJECTS).catch(() => ({ projects: [] }))).projects.map((p) => [p.path, p.id]));
-      newTab(projectPaths.get(cwd));
+      await newTab(projectPaths.get(cwd));
     })();
   });
   shown.on('close', done);
@@ -958,7 +990,7 @@ async function start() {
     toldChats(projectId, page);
   });
   const listConversations = project => {
-    const published = publishedChats.get(project.id);
+    const published = publishedChats.get(project.id) ?? publishedChats.get(tabs?.byProject(project.id)?.projectId);
     if (published) return published.list;
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
@@ -985,7 +1017,7 @@ async function start() {
       };
     if (!Object.keys(change).length) return false;
     const project = await navigationProject(projectId);
-    const open = tabs?.list().find(tab => tab.projectId === project.id);
+    const open = tabs?.byProject(project.id);
     const view = open && views.get(open.id);
     if (view && !view.webContents.isDestroyed()) {
       view.webContents.send('desktop:conversations:edit', { projectId: project.id, sessionId, edit: change });
@@ -1040,7 +1072,7 @@ async function start() {
     return true;
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
-  tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
+  tabHandle('desktop:tabs:new', async (_self, { projectId }) => { await newTab(projectId); return { ok: true }; });
   tabHandle('desktop:tabs:document', async (self, { projectId }) => {
     const tab = tabs?.get(self);
     if (!tab || typeof projectId !== 'string') throw new Error('No editor document');
@@ -1049,7 +1081,9 @@ async function start() {
     const owner = (path) => path.replace(/[\\/]timelines[\\/]tl-[a-f0-9]{32}$/, '');
     if (owner(before.path) !== owner(after.path)) throw new Error('Timeline belongs to another project');
     await studioApi(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/timelines`);
-    if (!tabs.document(self, projectId)) throw new Error('Timeline is already open in another tab');
+    const catalog = await studioApi(ALL_PROJECTS);
+    const parent = catalog.projects.find(p => p.path === owner(after.path));
+    if (!tabs.document(self, projectId, parent?.id)) throw new Error('Timeline is already open in another tab');
     tellTabs();
     return { ok: true };
   });
@@ -1088,7 +1122,7 @@ async function start() {
     return { ok: true };
   });
   /* Studio's "open this project", heard by each page: settled once here */
-  tabHandle('desktop:tabs:open', (_self, { to }) => { openInTabs(to); return { ok: true }; });
+  tabHandle('desktop:tabs:open', async (_self, { to }) => { await openInTabs(to); return { ok: true }; });
   /* the browser (browser.mjs), asked for by a project's page (its Browser workbench): that project's tabs only */
   const browserHandle = (channel, fn) => tabHandle(channel, (self, opts) => {
     const projectId = self ? tabs?.get(self)?.projectId : null;

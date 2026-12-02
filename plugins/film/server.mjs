@@ -354,7 +354,7 @@ export default (studio) => {
       : ask);
   };
   return {
-    ...timelineRoutes(studio),
+    ...timelineRoutes(studio, busy),
     'PUT /projects/:project/document-view': async ({ params, req }) => ({ view: await writeDocumentView(await root(params.project), await studio.readJson(req)) }),
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */

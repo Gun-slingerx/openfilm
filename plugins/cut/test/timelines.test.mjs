@@ -26,7 +26,6 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
     page.setDefaultTimeout(15_000);
-    page.on('console', (msg) => { if(msg.text().startsWith('SW')) console.log(msg.text()); });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
@@ -97,7 +96,6 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     assert.ok(picture);
     const sample = { x: Math.round(picture.x + picture.width / 2), y: Math.round(picture.y + picture.height / 2), width: 8, height: 8 };
     await page.mouse.move(10, 10);
-    await page.screenshot({ path: '/tmp/of-before.png' });
     const beforePicture = await page.screenshot({ clip: sample });
     const index = JSON.parse(await readFile(join(root, '.openfilm/timelines.json'), 'utf8'));
     const emptyFolder = index.timelines.find((entry) => entry.name === '短版').id;
@@ -106,13 +104,14 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     const requested = new Promise((resolve) => { previewRequested = resolve; });
     const previewRoute = new RegExp(`/timelines/${emptyFolder}/film\\.html`);
     await page.route(previewRoute, async (route) => { previewRequested(); await heldPreview; await route.continue(); });
+    let requestTimer;
     try {
       await tabs.getByRole('tab', { name: '短版', exact: true }).click();
-      await Promise.race([requested, new Promise((_, reject) => setTimeout(() => reject(new Error('No target preview requested')), 10_000))]);
+      await Promise.race([requested, new Promise((_, reject) => { requestTimer = setTimeout(() => reject(new Error('No target preview requested')), 10_000); })]);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.documentSwitch), 'true');
-      await page.screenshot({ path: '/tmp/of-during.png' });
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement, '::view-transition-new(root)').opacity), '1', 'workspace stays visible while preview loads');
       assert.deepEqual(await page.screenshot({ clip: sample }), beforePicture, 'old picture retained while next preview loads');
-    } finally { releasePreview(); }
+    } finally { clearTimeout(requestTimer); releasePreview(); }
     await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
     await page.unroute(previewRoute);
     await tabs.getByRole('tab', { name: '时间线 01 副本', exact: true }).click();
@@ -121,9 +120,12 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     // Repeated switches stay in one shell and release every previous editor.
     for (let n = 0; n < 3; n++) {
       for (const [name, id] of [['短版', bId], ['时间线 01 副本', copyId]]) {
+        const started = Date.now();
         await tabs.getByRole('tab', { name, exact: true }).click();
         await page.waitForURL((url) => url.pathname.endsWith(id));
         await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
+        console.log('timeline handoff ms', Date.now() - started);
+        assert.ok(Date.now() - started < 3000, 'ready previews do not wait for the timeout');
         assert.equal(await page.locator('[data-workspace-timeline]').count(), 1);
         assert.ok(await page.evaluate(() => window.__timelineChrome === document.querySelector('[data-titlebar]')));
         assert.ok(await page.locator('iframe[title="film"]').count() <= 2, 'preview frames do not accumulate');

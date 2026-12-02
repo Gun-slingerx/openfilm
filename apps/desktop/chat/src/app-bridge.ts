@@ -10,7 +10,7 @@ import type { FileChange } from './lib/file-changes';
 export type { Reference, ReferenceCard, ReferenceImage, ReferenceSelection, StudioCommand } from 'openfilm/studio-ui/lib/host.ts';
 
 export type Theme = 'light' | 'dark';
-export interface Project { id: string; name: string; path: string }
+export interface Project { id: string; name: string; path: string; timelineName?: string; conversationOwner?: { id: string; name: string; path: string } }
 /** The chat's column: its side of the window, and the assets over it (`chat`) or above it, the column split (`top`). */
 export interface ChatPlacement { side: 'left' | 'right'; libraryDock: 'left' | 'right' | 'bottom' | 'chat' | 'top' }
 /** Whether Studio has ffmpeg: the app downloads its own when the computer has none (null: not known yet). */
@@ -84,7 +84,7 @@ interface AppBridge {
   onStudioHover(listener: (reference: Reference | null) => void): () => void;
   /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
   /** the project's files (Studio's listing), for the @ menu */
-  projectFiles(): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
+  projectFiles(projectId?: string): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
   onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;

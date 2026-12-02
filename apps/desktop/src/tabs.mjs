@@ -24,9 +24,9 @@ export function projectGone(projects, projectId) {
 }
 
 /**
- * @typedef {{ id: string, projectId: string, title: string, working: boolean, asking: boolean,
+ * @typedef {{ id: string, projectId: string, ownerProjectId?: string, title: string, working: boolean, asking: boolean,
  *   exporting: number | null, exportStage?: string, generating?: boolean, shown: number }} Tab
- * @typedef {{ tabs: Array<{ projectId: string, title?: string }>, active: number }} SavedTabs
+ * @typedef {{ tabs: Array<{ projectId: string, ownerProjectId?: string, title?: string }>, active: number }} SavedTabs
  */
 
 const REOPEN_KEPT = 20;
@@ -39,7 +39,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
   let tabs = [];
   /** @type {string | null} */
   let active = null;
-  /** @type {Array<{ projectId: string, title: string, at: number }>} */
+  /** @type {Array<{ projectId: string, ownerProjectId?: string, title: string, at: number }>} */
   const closed = [];
 
   const make = (/** @type {string} */ projectId, title = '') => ({ id: newId(), projectId, title, working: false, asking: false, exporting: null, shown: now() });
@@ -52,27 +52,28 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       const projectId = typeof t?.projectId === 'string' && t.projectId ? t.projectId : null;
       if (!projectId || seen.has(projectId)) continue;
       seen.add(projectId);
-      tabs.push(make(projectId, typeof t?.title === 'string' ? t.title : ''));
+      tabs.push({ ...make(projectId, typeof t?.title === 'string' ? t.title : ''), ...(typeof t.ownerProjectId === 'string' ? { ownerProjectId: t.ownerProjectId } : {}) });
     }
     active = saved.active === -1 ? null : tabs[Math.min(Math.max(0, Number(saved.active) || 0), tabs.length - 1)]?.id ?? null;
   }
 
   const api = {
     /** The tabs in order, as the pages draw them. */
-    list: () => tabs.map((t) => ({ id: t.id, projectId: t.projectId, title: t.title, active: t.id === active, working: t.working,
+    list: () => tabs.map((t) => ({ id: t.id, projectId: t.projectId, ...(t.ownerProjectId ? { ownerProjectId: t.ownerProjectId } : {}), title: t.title, active: t.id === active, working: t.working,
       asking: t.asking, exporting: t.exporting, ...(t.exportStage ? { exportStage: t.exportStage } : {}) })),
     activeId: () => active,
     /** @param {string} id */
     get: (id) => tabs.find((t) => t.id === id) ?? null,
     /** @param {string} projectId */
-    byProject: (projectId) => tabs.find((t) => t.projectId === projectId) ?? null,
+    byProject: (projectId) => tabs.find((t) => (t.projectId === projectId || t.ownerProjectId === projectId)) ?? null,
     /** Switch an internal document in the same native tab, preserving its view.
-     * @param {string} id @param {string} projectId */
-    document(id, projectId) {
+     * @param {string} id @param {string} projectId @param {string} [ownerProjectId] */
+    document(id, projectId, ownerProjectId) {
       const tab = api.get(id);
       if (!tab || tabs.some((t) => t.id !== id && t.projectId === projectId)) return false;
+      tab.ownerProjectId = ownerProjectId ?? tab.ownerProjectId ?? tab.projectId;
       tab.projectId = projectId;
-      tab.working = false; tab.asking = false; tab.exporting = null;
+      tab.exporting = null;
       delete tab.exportStage;
       tab.shown = now();
       return true;
@@ -107,7 +108,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       const i = indexOf(id);
       if (i < 0) return api.get(active ?? '');
       const [gone] = tabs.splice(i, 1);
-      closed.push({ projectId: gone.projectId, title: gone.title, at: i });
+      closed.push({ projectId: gone.projectId, ownerProjectId: gone.ownerProjectId, title: gone.title, at: i });
       if (closed.length > REOPEN_KEPT) closed.shift();
       if (!tabs.length) active = null;
       else if (active === id) api.activate(tabs[Math.min(i, tabs.length - 1)].id);
@@ -121,9 +122,9 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
      */
     closeProjects(projectIds) {
       const gone = new Set(projectIds);
-      for (let i = closed.length - 1; i >= 0; i--) if (gone.has(closed[i].projectId)) closed.splice(i, 1);
+      for (let i = closed.length - 1; i >= 0; i--) if ((gone.has(closed[i].projectId) || gone.has(closed[i].ownerProjectId))) closed.splice(i, 1);
       const order = tabs.map((t) => t.id);
-      const leaving = new Set(tabs.filter((t) => gone.has(t.projectId)).map((t) => t.id));
+      const leaving = new Set(tabs.filter((t) => gone.has(t.projectId) || gone.has(t.ownerProjectId)).map((t) => t.id));
       if (!leaving.size) return { closed: [], front: api.get(active ?? '') };
       tabs = tabs.filter((t) => !leaving.has(t.id));
       if (!tabs.length) active = null;
@@ -142,7 +143,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
         if (!last) break;
         const there = api.byProject(last.projectId);
         if (there) { api.activate(there.id); return there; }
-        const tab = make(last.projectId, last.title);
+        const tab = { ...make(last.projectId, last.title), ...(last.ownerProjectId ? { ownerProjectId: last.ownerProjectId } : {}) };
         tabs.splice(Math.min(last.at, tabs.length), 0, tab);
         api.activate(tab.id);
         return tab;
@@ -179,7 +180,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       const w = new Set(working); const a = new Set(asking);
       let changed = false;
       for (const t of tabs) {
-        const nw = w.has(t.projectId); const na = a.has(t.projectId);
+        const nw = w.has(t.projectId) || w.has(t.ownerProjectId); const na = a.has(t.projectId) || a.has(t.ownerProjectId);
         if (nw !== t.working || na !== t.asking) { t.working = nw; t.asking = na; changed = true; }
       }
       return changed;
@@ -196,7 +197,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       return tabs.filter((t) => t.id !== active && !kept.has(t.id) && t0 - t.shown >= ms && !t.working && !t.generating && t.exporting == null).map((t) => t.id);
     },
     /** As kept for next time. @returns {SavedTabs} */
-    saved: () => ({ tabs: tabs.map((t) => ({ projectId: t.projectId, title: t.title })), active: tabs.length ? indexOf(active ?? '') : 0 }),
+    saved: () => ({ tabs: tabs.map((t) => ({ projectId: t.projectId, title: t.title, ...(t.ownerProjectId ? { ownerProjectId: t.ownerProjectId } : {}) })), active: tabs.length ? indexOf(active ?? '') : 0 }),
   };
   return api;
 }

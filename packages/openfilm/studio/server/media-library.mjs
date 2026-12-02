@@ -11,14 +11,15 @@
  */
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { basename, join, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { readableLink } from '../../src/media-links.mjs';
-import { bringIn, kindOf, readable } from './files.mjs';
+import { bringIn, kindOf, listFiles } from './files.mjs';
 import { libraryRoot as savedRoot } from './saved.mjs';
 import { assetCatalog } from './asset-library.mjs';
 import { carryMade, wordsByFingerprint } from './media-made.mjs';
 import { projectRecordFile, readRecord, scanProject } from './media-index.mjs';
+import { outerProject } from '../../src/project-folder.mjs';
 import { TOOL_DIR } from './projects.mjs';
 
 const KINDS = new Set(['video', 'image', 'audio']);
@@ -114,6 +115,18 @@ export async function searchLibrary({ q = '', kind = null, sort = 'date', limit 
   return { files: found.slice(0, Math.max(1, Math.min(2000, limit))), total: found.length };
 }
 
+/** Find an existing copy that belongs to the requesting conversation.
+ * @param {string} root @param {string} fp */
+async function existingCopy(root, fp) {
+  const outer = outerProject(root);
+  const entries = readRecord(projectRecordFile(outer)).files;
+  for (const file of (await listFiles(root)).files) {
+    const entry = entries[relative(outer, resolve(root, file.path)).split(sep).join('/')];
+    if (entry?.fp === fp && !entry.gone && entry.size === file.size) return file.path;
+  }
+  return null;
+}
+
 /**
  * A file of this computer brought into the project at `root`, as media the person brings in does (files.mjs `bringIn`
  * `auto`). One the project has already, under any name, is that one. How it was made comes with it
@@ -123,10 +136,8 @@ export async function searchLibrary({ q = '', kind = null, sort = 'date', limit 
 async function takeInto(root, abs) {
   const fp = await fingerprint(abs).catch(() => null);
   if (!fp) return null;
-  for (const [rel, e] of Object.entries(readRecord(projectRecordFile(root)).files)) {
-    if (e.fp !== fp || e.gone) continue;
-    try { if ((await stat(readable(root, rel))).size === e.size) return rel; } catch { /* not there now */ }
-  }
+  const existing = await existingCopy(root, fp);
+  if (existing) return existing;
   const [landed] = await bringIn(root, 'assets', [abs], 'auto');
   if (!landed) return null;
   /* on record at once: a second use of it is this file, not another copy */
@@ -142,5 +153,5 @@ async function takeInto(root, abs) {
  */
 export async function takeByFingerprint(fp, root) {
   for (const f of await savedFiles()) if (await fingerprint(f.abs).catch(() => null) === fp) return takeInto(root, f.abs);
-  return Object.entries(readRecord(projectRecordFile(root)).files).find(([, e]) => e.fp === fp && !e.gone)?.[0] ?? null;
+  return existingCopy(root, fp);
 }

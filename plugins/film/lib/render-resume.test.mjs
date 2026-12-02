@@ -133,13 +133,13 @@ test('a stopped render keeps its whole chunks; the next with the same settings a
   }
 });
 
-test('Windows 不续用修复前渲染的视频分块', { skip: process.platform !== 'win32' }, async () => {
+test('旧版字幕合成的分块不会用于续导', async () => {
   const dir = scratch();
   const renderDir = join(dir, 'render');
   const out = join(dir, 'film.mp4');
   const { version } = JSON.parse(readFileSync(new URL(import.meta.resolve('openfilm/package.json')), 'utf8'));
   const settings = { fps: '30' };
-  const old = JSON.stringify({ openfilm: version, ...settings });
+  const old = JSON.stringify({ openfilm: version, ...settings, ...(process.platform === 'win32' ? { raster: 'win32-raster-1' } : {}) });
   const [part] = chunksOf(0, 30, 30);
   let store = chunkStore(renderDir, out, '.mp4');
   try {

@@ -123,6 +123,8 @@ type Props = {
   onUndecoded?(src: string): void;
   /** A page that came on is shown (its first frame drawn): it is in the picture, and in the stage's tree, only now. */
   onShown?(): void;
+  /** The visible frame has completed its paint acknowledgement. */
+  onPictureReady?(): void;
   children?: ReactNode;
 };
 
@@ -136,7 +138,7 @@ const HOLD_POLL_MS = 100;
 const PLAY_CUE_MS = 12_000;
 type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; finish?: (ready?: boolean | null) => void };
 
-export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, children }, ref) {
+export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, onPictureReady, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, children }, ref) {
   const t = useT();
   const origin = new URL(folder).origin;
   const [frames, setFrames] = useState<PreviewFrame[]>(managed ? [] : [{ key: 1, ready: false }]);
@@ -184,6 +186,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   onUndecodedRef.current = onUndecoded;
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
+  const onPictureReadyRef = useRef(onPictureReady);
+  onPictureReadyRef.current = onPictureReady;
   /* the stretches rendered to play in the film's place: told to each load of the film once it is up */
   const rendered = useRef<PreviewRender[]>([]);
   useEffect(() => { onErrorRef.current?.(failed); }, [failed]);
@@ -361,9 +365,11 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
      draws nothing) */
   const going = frames.find((f) => f.leaving)?.key;
   useEffect(() => {
-    if (going == null || shownKey == null) return undefined;
+    if (shownKey == null) return undefined;
+    // A document handoff needs the first frame's paint too, not only replacements.
+    if (going != null || onPictureReadyRef.current) post(shownKey, { type: 'shown' });
+    if (going == null) return undefined;
     up.current.delete(going);
-    post(shownKey, { type: 'shown' });
     const timer = setTimeout(() => setFrames(left), LEAVING_MAX_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -485,7 +491,10 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
       const frame = framesRef.current.find((f) => f.key === key);
       if (!frame || frame.leaving) return;
       if (m.type === 'painted') {
-        if (key === shownRef.current?.key) requestAnimationFrame(() => setFrames(left));
+        if (key === shownRef.current?.key) {
+          onPictureReadyRef.current?.();
+          requestAnimationFrame(() => setFrames(left));
+        }
         return;
       }
       if (m.type === 'revision-stale') {

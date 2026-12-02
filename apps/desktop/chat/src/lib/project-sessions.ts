@@ -12,6 +12,8 @@ export interface ProjectSessionItem {
   updatedAt: string;
   /** How many turns the session has. 0: just opened, nothing said yet. */
   turns: number;
+  /** An editable timeline exists even before the first chat message. */
+  hasTimeline?: boolean;
   /** The Studio workbench last shown with this conversation. */
   workbench?: string;
   /** The agent this conversation goes on with: the one it used last, after a restart too (lib/conversation-agent). */

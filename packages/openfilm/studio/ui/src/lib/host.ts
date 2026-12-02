@@ -24,7 +24,7 @@ export interface StudioReferences {
  * such as the button that introduces the desktop app.
  */
 /** A tab of the app's window (`tabs` below): a project's, its title as Studio shows it. */
-export interface HostTab { id: string; projectId: string; title: string; active: boolean; working: boolean; asking: boolean; exporting: number | null; exportStage?: string }
+export interface HostTab { id: string; projectId: string; ownerProjectId?: string; title: string; active: boolean; working: boolean; asking: boolean; exporting: number | null; exportStage?: string }
 
 /** Session names for navigation, separate from the much larger chat transcripts. */
 export interface HostConversationList {
@@ -33,7 +33,7 @@ export interface HostConversationList {
       person's answer (a question, a permission); `unread`: answered since it was last read */
   sessions: { id: string; title: string; pinned?: boolean; unread?: boolean; archived?: boolean; state?: 'running' | 'waiting'; updatedAt?: string }[];
 }
-export interface HostProjectConversations extends HostConversationList { projectId: string }
+export interface HostProjectConversations extends HostConversationList { projectId: string; ownerProjectId?: string }
 /**
  * A conversation changed from the sidebar: renamed, pinned or not, archived, marked unread or read; deleted (`deleted`,
  * alone: its messages and logs to the system's trash, it off the list); or forked (`fork`, alone: the new one's title;
@@ -46,7 +46,7 @@ export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: ()
 export interface HostDeveloper { logs: boolean; changes: boolean }
 
 /** The project identity and current folder shared with an embedded chat. */
-export interface HostProject { id: string; name: string; path: string }
+export interface HostProject { id: string; name: string; path: string; timelineName?: string; conversationOwner?: { id: string; name: string; path: string } }
 export type HostWritingModel = { agent: HostAgentId; options: Record<string, string | number | boolean> };
 
 /** A connector as the app has it: signed in or not (run out: `expired`), a sign-in under way, what failed, its tools. */

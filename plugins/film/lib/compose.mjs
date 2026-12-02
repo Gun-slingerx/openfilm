@@ -50,7 +50,7 @@ const COST = { browser: 34, picture: 36, composed: 2 };
 /** A stretch is composed when that costs less than this share of drawing it. */
 const WORTH = 0.8;
 /** Changing how a way is composed or checked forgets the ways found alike before. */
-const CHECKS = 1;
+const CHECKS = 2;
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
 const pageLayers = () => {
@@ -236,7 +236,15 @@ const pagesAt = async (/** @type {number[]} */ times) => {
       else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
       if (moving) break;
     }
-    for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
+    for (const el of document.querySelectorAll('[data-film-captions]')) {
+      parts.push(el.outerHTML);
+      // The film clock seeks paused animations. Markup and playState stay the same
+      // during a fade, while progress changes and then holds its final value.
+      for (const animation of el.getAnimations({ subtree: true })) {
+        const timing = animation.effect?.getComputedTiming();
+        parts.push(JSON.stringify([animation.id, timing?.currentIteration, timing?.progress]));
+      }
+    }
     out.push(moving ? null : parts.length ? digest(parts.join('\u0001')) : 0);
   }
   return out;

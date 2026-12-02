@@ -75,7 +75,8 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
+export function ConversationTitle({ sessionId, projectName, timelineName, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
+  projectName?: string; timelineName?: string;
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -145,6 +146,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   ];
   return (
     <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-2">
+      {projectName && <span className="min-w-0 truncate text-xs text-[var(--text-muted)]" title={projectName}>{projectName} /</span>}
       <div data-conversation-title={sessionId} className="relative inline-flex min-w-0 max-w-full">
         <button ref={button} type="button" aria-keyshortcuts="Enter F2" title={t('projectMenu.rename')}
           aria-hidden={editing || undefined} tabIndex={editing ? -1 : undefined}
@@ -165,6 +167,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
           }}
           className={`${TITLE_TEXT} absolute inset-0 box-border h-[26px] w-full min-w-[160px] bg-transparent px-2 text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />}
       </div>
+      {timelineName && <span data-location-timeline className="min-w-0 truncate text-xs text-[var(--text-muted)]" title={timelineName}>/ {timelineName}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {onNew ? <Tooltip label={t('projectMenu.newSession')} side="bottom">
           <button type="button" data-conversation-new aria-label={t('projectMenu.newSession')} onClick={onNew}
@@ -346,7 +349,7 @@ function SessionHistory({
   const needle = query.trim().toLowerCase();
   const at = (s: ProjectSessionItem) => Date.parse(s.updatedAt || s.createdAt) || 0;
   const listed = sessions
-    .filter((item) => item.turns > 0 && (!needle || labelOf(item).toLowerCase().includes(needle)))
+    .filter((item) => (item.turns > 0 || item.hasTimeline) && (!needle || labelOf(item).toLowerCase().includes(needle)))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || at(b) - at(a));
   const live = listed.filter((item) => !item.archived);
   const archived = listed.filter((item) => item.archived);

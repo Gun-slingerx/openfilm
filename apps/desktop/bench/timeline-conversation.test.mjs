@@ -1,0 +1,171 @@
+/** Real desktop conversation identity and timeline context menu; no model calls. */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { _electron as electron } from 'playwright-core';
+import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
+import { DESKTOP, prepare } from './app.mjs';
+import { loadChat, saveSessions, saveTurn } from '../src/chat-store.mjs';
+import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
+const dir = join(DESKTOP, '.dev', `timeline-chat-${Date.now()}`); prepare(dir);
+const film = join(dir,'projects','speech'); mkdirSync(film);
+writeFileSync(join(film,'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#387ca1"/></svg>');
+writeFileSync(join(film,'film.html'), filmHtml({stage:{w:320,h:180},tracks:[{clips:[{id:'card',src:'card.svg',time:[0,5]}]}]}));
+mkdirSync(join(film,'.openfilm'),{recursive:true});
+writeFileSync(join(film,'.openfilm/document-view.json'), JSON.stringify({timeMs:1500}));
+writeFileSync(join(film,'shared.txt'),'keep');
+const now = new Date().toISOString();
+saveSessions(film,{last:'speech-chat',sessions:[{id:'speech-chat',title:'口播制作',turns:1,createdAt:now,updatedAt:now},{id:'second-chat',title:'第二个视频',turns:1,createdAt:now,updatedAt:now}]});
+saveTurn(film,{turn:{id:'local:fixture',sessionId:'speech-chat',prompt:'制作口播',status:'ready',createdAt:now,updatedAt:now},items:[{id:'reply',kind:'text',text:'口播制作已完成'}]});
+const {PATH} = await loginShellEnvironment();
+const app = await electron.launch({executablePath:createRequire(import.meta.url)('electron'),args:[DESKTOP],cwd:DESKTOP,env:{...launcherEnvironment(process.env,PATH),OPENFILM_DESKTOP_FLAVOR:'bench',OPENFILM_BENCH_DIR:dir}});
+try {
+ const until = async fn => { for(let n=0;n<300;n++){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('Desktop timed out');};
+ await until(()=>app.context().pages().find(p=>p.url().startsWith('http://127.0.0.1:')));
+ const run=JSON.parse(readFileSync(join(dir,'home/run.json'),'utf8'));
+ assert.equal((await fetch(`${run.origin}/api/open`,{method:'POST',headers:{'content-type':'application/json','x-studio-key':run.key},body:JSON.stringify({path:film,fallback:0})})).status,200);
+ const page=await until(()=>app.context().pages().find(p=>p.url().includes('/projects/')));page.setDefaultTimeout(20000); page.on('pageerror',error=>console.error('page error',error.message));
+ await page.locator('[data-conversation-title="speech-chat"]').waitFor();
+ const assertLocation = async (session, timeline) => {
+   await page.waitForFunction(([session, timeline]) => {
+     const bar = document.querySelector('[data-conversation-bar]');
+     return bar?.textContent.includes('speech /') && bar.querySelector('[data-conversation-title]')?.textContent === session
+       && bar.querySelector('[data-location-timeline]')?.textContent === '/ ' + timeline;
+   }, [session, timeline]);
+ };
+ await assertLocation('口播制作', '时间线 01');
+ await page.locator('[data-prompt-editor]').fill('待发送的口播指令');
+ await page.evaluate(()=>{window.savedComposer=document.querySelector('[data-prompt-editor]');});
+ const ownerId=new URL(page.url()).pathname.split('/').at(-1);
+ if(await page.locator('[data-project-sidebar-trigger]').getAttribute('aria-expanded') !== 'true') await page.locator('[data-project-sidebar-trigger]').click();
+ await page.locator('[data-navigation-project-group]').waitFor();
+ const tabs=page.locator('[data-timeline-tabs]');
+ await tabs.getByRole('button',{name:'新增时间线',exact:true}).click();
+ await tabs.getByRole('tab',{name:'时间线 02',exact:true}).waitFor();
+ await page.waitForFunction(()=>!document.documentElement.dataset.documentSwitch);
+ await page.locator('[data-conversation-title="speech-chat"]').waitFor();
+ assert.equal(await page.locator('[data-prompt-editor]').innerText(),'待发送的口播指令');
+ assert.equal(await page.evaluate(()=>window.savedComposer===document.querySelector('[data-prompt-editor]')),true);
+ assert.equal((await page.evaluate(()=>window.openfilmNative.tabs.list())).tabs.length,1);
+ assert.deepEqual(await page.locator('[data-navigation-project-group]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-navigation-project-group'))),[ownerId], 'sidebar has only the conversation owner, not an extra timeline project');
+ const child=new URL(page.url()).pathname.split('/').at(-1);
+ const group = page.locator(`[data-navigation-disclosure="${ownerId}"]`);
+ if(await group.getAttribute('aria-expanded') !== 'true') await group.click();
+ await page.locator('[data-navigation-session="speech-chat"]').first().waitFor();
+ assert.equal(await page.locator('[data-project-navigator]').getByRole('button', {name:/^时间线 0[12]$/}).count(), 0);
+ await tabs.getByRole('tab',{name:'时间线 01',exact:true}).click();
+ await assertLocation('口播制作', '时间线 01');
+ await tabs.getByRole('tab',{name:'时间线 02',exact:true}).click();
+ await assertLocation('口播制作', '时间线 02');
+ const chooseChat = async id => {
+   const trigger = page.locator('[data-project-sidebar-trigger]');
+   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+   const disclosure = page.locator('[data-navigation-disclosure]').first();
+   if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
+   await page.locator(`[data-navigation-session="${id}"]`).first().click();
+   await page.locator(`[data-conversation-title="${id}"]`).waitFor();
+ };
+ const preview = async () => new URL(await page.locator('iframe[title="film"]:not([data-loading])').first().getAttribute('src'),page.url()).pathname;
+ const addMedia = async (id, name) => {
+   const file = join(dir, name);
+   writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="10"/>');
+   const response = await fetch(`${run.origin}/api/projects/${id}/files/bring`, {
+     method:'POST', headers:{'content-type':'application/json','x-studio-key':run.key},
+     body:JSON.stringify({paths:[file], mode:'copy'}),
+   });
+   assert.equal(response.status, 200, await response.text());
+ };
+ const mediaNames = async () => (await page.evaluate(() => window.openfilmDesktop.projectFiles())).files
+   .map(file => file.path.split('/').at(-1)).filter(name => name.startsWith('scope-')).sort();
+ await page.evaluate(id => new Promise(resolve => {
+   const socket = new WebSocket(`ws://${location.host}/api/projects/${id}/events`);
+   window.scopeWatcher = socket;
+   socket.onmessage = async event => {
+     const update = JSON.parse(event.data);
+     if (update.type === 'project') resolve();
+     if (update.type === 'files') window.scopeRefresh = (await window.openfilmDesktop.projectFiles()).files.map(f => f.path);
+   };
+ }), child);
+ await addMedia(ownerId, 'scope-A1.svg');
+ await page.waitForFunction(() => window.scopeRefresh?.includes('../../assets/scope-A1.svg'));
+ await page.evaluate(() => window.scopeWatcher.close());
+ await addMedia(child, 'scope-A2.svg');
+ assert.deepEqual(await mediaNames(), ['scope-A1.svg','scope-A2.svg']);
+ await assertLocation('口播制作', '时间线 02');
+ const previewA = await preview();
+ await chooseChat('second-chat');
+ await assertLocation('第二个视频', '时间线 01');
+ const recent = await page.evaluate(async () => (await (await fetch('/api/projects')).json()).projects);
+ assert.deepEqual(recent.map(project => project.id), [ownerId]);
+ await page.evaluate(id => window.openfilmNative.tabs.open(id), child);
+ assert.equal((await page.evaluate(() => window.openfilmNative.tabs.list())).tabs.length, 1);
+ const secondUrl = page.url();
+ assert.deepEqual(await mediaNames(), []);
+ await addMedia(new URL(secondUrl).pathname.split('/').at(-1), 'scope-B1.svg');
+ await addMedia(child, 'scope-late-A.svg');
+ assert.deepEqual(await mediaNames(), ['scope-B1.svg']);
+
+ assert.notEqual(new URL(secondUrl).pathname.split('/').at(-1),child);
+ assert.equal(await tabs.getByRole('tab').count(),1);
+ assert.notEqual(await preview(),previewA);
+ await page.reload();
+ await page.locator('[data-conversation-title="second-chat"]').waitFor();
+ await tabs.getByRole('tab',{name:'时间线 01',exact:true}).waitFor();
+ await chooseChat('speech-chat');
+ await page.waitForURL(url => url.pathname.split('/').at(-1) === child);
+ assert.deepEqual(await mediaNames(), ['scope-A1.svg','scope-A2.svg','scope-late-A.svg']);
+ assert.equal(await tabs.getByRole('tab').count(),2);
+ assert.equal(await preview(),previewA);
+ await page.reload();
+ await page.locator('[data-conversation-title="speech-chat"]').waitFor();
+ await page.locator('[data-prompt-editor]').fill('待发送的口播指令');
+ if (await page.locator('[data-project-sidebar-trigger]').getAttribute('aria-expanded') !== 'true') await page.locator('[data-project-sidebar-trigger]').click();
+ await tabs.getByRole('tab',{name:'时间线 01',exact:true}).click({button:'right'});
+ await page.getByRole('menuitem',{name:'重命名',exact:true}).click();
+ await page.getByRole('textbox',{name:'新时间线名称'}).fill('原始口播');
+ await page.getByRole('button',{name:'保存',exact:true}).click();
+ await tabs.getByRole('tab',{name:'原始口播',exact:true}).waitFor();
+ assert.ok(page.url().includes(child),'rename inactive tab does not navigate');
+ await tabs.getByRole('tab',{name:'时间线 02',exact:true}).click({button:'right'});
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('menuitem',{name:'删除',exact:true}).click();
+ await tabs.getByRole('tab',{name:'时间线 02',exact:true}).waitFor({state:'detached'});
+ await page.waitForFunction(()=>!document.documentElement.dataset.documentSwitch);
+ await page.locator('[data-conversation-title="speech-chat"]').waitFor();
+ assert.equal(await page.locator('[data-prompt-editor]').innerText(),'待发送的口播指令');
+ await tabs.getByRole('tab',{name:'原始口播',exact:true}).click({button:'right'});
+ assert.equal(await page.getByRole('menuitem',{name:'删除',exact:true}).isDisabled(),true);
+ await page.keyboard.press('Escape');
+ await page.reload();
+ await page.locator('[data-conversation-title="speech-chat"]').waitFor();
+ assert.equal(loadChat(film).sessions.length,2);
+ assert.equal(readFileSync(join(film,'shared.txt'),'utf8'),'keep');
+ assert.deepEqual(await mediaNames(), ['scope-A1.svg','scope-A2.svg','scope-late-A.svg']);
+ await page.locator('[data-block-id]').first().waitFor();
+ await chooseChat('second-chat');
+ assert.equal(await page.locator('[data-block-id]').count(),0);
+ assert.equal(JSON.parse(readFileSync(join(film,'.openfilm/document-view.json'),'utf8')).timeMs,1500);
+ await chooseChat('speech-chat');
+ await page.locator('[data-block-id]').first().waitFor();
+ const restored = page.frames().find(frame=>frame.url().includes('/film.html') && !frame.url().includes('film-host=0'));
+ assert.ok(restored);
+ await restored.waitForFunction(()=>[...document.images].some(img=>img.complete && img.naturalWidth===320));
+ const trigger = page.locator('[data-project-sidebar-trigger]');
+ if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+ await page.locator('[data-navigation-project]').first().hover();
+ await page.locator('[data-project-new-chat]').first().click();
+ await page.waitForFunction(()=>{const id=document.querySelector('[data-conversation-title]')?.dataset.conversationTitle;return id && !['speech-chat','second-chat'].includes(id);});
+ const fresh=await page.locator('[data-conversation-title]').getAttribute('data-conversation-title');
+ const freshUrl=new URL(page.url()).pathname;
+ assert.equal(await page.locator('[data-block-id]').count(),0);
+ await chooseChat('speech-chat');
+ await chooseChat(fresh);
+ assert.equal(new URL(page.url()).pathname,freshUrl);
+ console.log('PASS: independent conversations, preview, clip, playhead, reload, drafts, timeline tabs and shared media');
+} catch (error) {
+ const page = app.context().pages().find(p=>p.url().includes('/projects/'));
+ console.error(await page?.evaluate(async()=>({project:(await window.openfilmDesktop.hello()).project, conversations:window.openfilmHost.conversations.get(),slot:!!window.openfilmDesktop.conversationTitleSlot(),chat:document.querySelector('#of-chat')?.innerText?.slice(0,150)})));
+ console.error('On failure:',page?.url(),await page?.locator('[data-conversation-title]').evaluateAll(rows=>rows.map(r=>r.dataset.conversationTitle)),loadChat(film).last, (await page?.locator('body').innerText())?.slice(-1800));
+ throw error;
+} finally { await app.close(); rmSync(dir,{recursive:true,force:true}); }

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composable, composePlan, composeRuns, placed, positionOf } from './compose.mjs';
+import { composable, composePlan, composeRuns, pageStates, placed, positionOf } from './compose.mjs';
 import { lookFilter, lookKind } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { render } from './render.mjs';
@@ -16,6 +16,32 @@ const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
 const layer = (/** @type {Record<string, any>} */ over) => ({ id: 'v', kind: 'video', track: 1, order: 0, at: 0, end: 10, file: '/v.mp4', from: 0, speed: 1,
   box: { x: 0, y: 0, w: 640, h: 360 }, own: { w: 1280, h: 720 }, fit: 'cover', position: positionOf('50% 50%'), filter: '', why: [],
   look: { kind: lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: 720 }), cube: 'x.cube' }, ...over });
+
+test('an animated caption gets fresh pictures during its fade and reuses the settled picture', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'film-caption-states-'));
+  let opened;
+  try {
+    writeFileSync(join(dir, 'film.html'), filmHtml({stage: {w: 320, h: 180}, tracks: [{clips: [], captions: {src: 'c.vtt'}}]}));
+    writeFileSync(join(dir, 'c.vtt'), `WEBVTT
+
+STYLE
+::cue { --in: fade; --in-time: .2s; }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+
+00:00:00.100 --> 00:00:01.000
+测试字幕
+`);
+    const { open } = await import('./shared.mjs');
+    opened = await open(dir);
+    const states = await pageStates(opened.film, 0, 10, 20, 1);
+    assert.equal(new Set(states.slice(2, 6)).size, 4);
+    assert.notEqual(states[5], states[7]);
+    assert.equal(states[7], states[9]);
+  } finally {
+    await opened?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('a clip\'s colors are learned through the CSS filters that change each pixel alone; a blur or a shadow is not a look', () => {
   assert.equal(lookFilter('none'), '');

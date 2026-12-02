@@ -16,7 +16,8 @@ import { BrandLoadingScreen } from './components/BrandLoadingScreen';
 import { ProjectsPopover } from './components/ProjectsLibrary';
 import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
-import { go } from './lib/navigate';
+import { pluginApi } from './lib/plugin-api';
+import { go, openDocument } from './lib/navigate';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
@@ -46,6 +47,23 @@ export function App() {
   const id = projectIn(path);
 
   useEffect(() => {
+    const conversationDocument = (event: Event) => {
+      const request = (event as CustomEvent<{ owner: string; conversation: string; result?: Promise<void> }>).detail;
+      request.result = (async () => {
+        const current = projectIn(location.pathname);
+        if (!current) throw new Error('请先打开项目');
+        const { project } = await pluginApi('film').post<{ project: { id: string } }>(
+          `projects/${encodeURIComponent(current)}/conversation-document`, { conversation: request.conversation });
+        if (location.pathname !== `/projects/${current}`) throw new Error('编辑文档已切换，请重新选择对话');
+        if (project.id !== current) {
+          const saves: Promise<void>[] = [];
+          window.dispatchEvent(new CustomEvent('openfilm:leave-document', { detail: saves }));
+          await Promise.all(saves);
+          await openDocument(project.id);
+        }
+      })();
+    };
+    window.addEventListener('openfilm:conversation-document', conversationDocument);
     const onPop = () => setRoute({ path: location.pathname, workspace: history.state?.workspace as string | undefined });
     window.addEventListener('popstate', onPop);
     /* `openfilm open` while this page is open: show the project it opened (with tabs, the app says which tab does) */
@@ -54,7 +72,7 @@ export function App() {
       if (event.type !== 'open') return;
       if (tabs) tabs.openRequest(event.to); else go(event.to);
     }, { watch: true });
-    return () => { window.removeEventListener('popstate', onPop); stop(); };
+    return () => { window.removeEventListener('openfilm:conversation-document', conversationDocument); window.removeEventListener('popstate', onPop); stop(); };
   }, []);
 
   /* no project in the address: the one opened last that is still there, else the Projects window (`none`); with

@@ -70,7 +70,8 @@ export function usePageWindows(loaded: ProjectRead | null) {
   const title = loaded?.project.name ?? '';
   /* the app's "New Tab" (its menu): the projects, to pick what the new tab shows */
   React.useEffect(() => studioHost?.tabs?.onPick(() => setProjectsOpen(true)), []);
-  React.useEffect(() => { if (title) studioHost?.tabs?.report({ title }); }, [title]);
+  const tabTitle = loaded?.outer?.kind === 'timeline' ? loaded.outer.name : title;
+  React.useEffect(() => { if (tabTitle) studioHost?.tabs?.report({ title: tabTitle }); }, [tabTitle]);
   /* the projects (the desktop's Projects page, the browser's projects window): open or not */
   const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();

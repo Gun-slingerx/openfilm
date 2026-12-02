@@ -21,10 +21,10 @@
 import { readdirSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
-import { kindOf, linkAt, listFiles, relink, repoint } from './files.mjs';
+import { kindOf, linkAt, listFiles, mediaDocument, relink, repoint } from './files.mjs';
 import { playedByPlugins } from './plugin-hooks.mjs';
 import { projectRecordFile, readRecord, scanProject, whereIs } from './media-index.mjs';
 import { outerProject } from '../../src/project-folder.mjs';
@@ -54,14 +54,24 @@ const skipped = (/** @type {string} */ name) => name.startsWith('.') || SKIP.has
 const under = (/** @type {string} */ path, /** @type {string} */ folder) => path === folder || path.startsWith(`${folder}/`);
 const posixTail = (/** @type {string} */ path, /** @type {string} */ folder) => path.slice(folder.length + 1);
 
+/** Read project-wide fingerprints using paths relative to the requesting document.
+ * @param {string} project */
+function documentRecord(project) {
+  const outer = outerProject(project);
+  const files = readRecord(projectRecordFile(outer)).files;
+  if (outer === project) return files;
+  return Object.fromEntries(Object.entries(files).map(([path, entry]) =>
+    [relative(project, resolve(outer, path)).split(sep).join('/'), entry]));
+}
+
 /**
  * What a project is missing: links that lead nowhere, and files its clips name that are not in it.
  * @param {string} root @returns {Promise<Missing[]>}
  */
 export async function missingMedia(root) {
-  const project = outerProject(root);
+  const project = mediaDocument(outerProject(root), root);
   const listing = await listFiles(project);
-  const record = readRecord(projectRecordFile(project)).files;
+  const record = documentRecord(project);
   const references = mediaReferences(project);
   /** @type {Missing[]} */
   const out = [];
@@ -205,12 +215,12 @@ async function search(start, wanted, found, { files, depth, byName = false }) {
  * @returns {Promise<{ found: Found[], missing: Missing[] }>}
  */
 export async function reconnect(root, { folders = [], platform, others } = {}) {
-  const project = outerProject(root);
+  const project = mediaDocument(outerProject(root), root);
   /* the record as the folder is now: a file renamed in it is on record under its new name */
   await scanProject(project).catch(() => {});
   const missing = await missingMedia(project);
   if (!missing.length) return { found: [], missing };
-  const record = readRecord(projectRecordFile(project)).files;
+  const record = documentRecord(project);
   /** where each wanted file is now @type {Map<Wanted, string>} */
   const located = new Map();
   /** @type {Found[]} */
@@ -226,10 +236,11 @@ export async function reconnect(root, { folders = [], platform, others } = {}) {
   /* where it was: there, and the recorded file, though not a place this Studio was told of */
   for (const w of wanted) if (!w.was.startsWith(`${project}${sep}`) && await isIt(w.was, w)) located.set(w, w.was);
   /* in the project: the same file under another name (renamed in the folder, or where a link leads) */
+  const visible = new Set((await listFiles(project)).files.map(file => file.path));
   for (const m of missing) {
     if (m.linked) continue;
     const w = /** @type {Wanted} */ (m.files[0]);
-    const twin = w.fp ? Object.entries(record).find(([path, e]) => path !== w.path && !e.gone && e.fp === w.fp && !missing.some((other) => under(path, other.path))) : null;
+    const twin = w.fp ? Object.entries(record).find(([path, e]) => visible.has(path) && path !== w.path && !e.gone && e.fp === w.fp && !missing.some((other) => under(path, other.path))) : null;
     if (twin && await repoint(project, w.path, twin[0])) { located.set(w, twin[0]); found.push({ path: w.path, to: twin[0] }); }
   }
   /* the path it had, on another disk */

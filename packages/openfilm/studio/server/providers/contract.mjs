@@ -86,6 +86,7 @@
  *   signal: AbortSignal,
  *   networkTimeoutMs?: number,
  *   say: (line: string) => void,
+ *   setQueued?: (queued: boolean) => void,
  *   read: (path: string) => Promise<Uint8Array>,
  *   inputSize?: (path: string) => number | undefined,
  *   link?: (path: string) => Promise<string>,

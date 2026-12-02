@@ -195,7 +195,7 @@ export async function layersOf(film, root, entry, graded) {
     if (!track.captions || track.hidden) continue;
     let vtt;
     try { vtt = readVtt(readFileSync(fileOf(root, entry, srcHref(track.captions.src)), 'utf8')); } catch { continue; }
-    if (vtt.styles.some((css) => /animation|@keyframes|transition|:past|:future/i.test(css)) || vtt.cues.some((c) => /<\d+:\d\d/.test(c.text))) captions.still = false;
+    if (vtt.styles.some((css) => /animation|@keyframes|transition|:past|:future|--(?:in|out|loop)\s*:/i.test(css)) || vtt.cues.some((c) => /<\d+:\d\d/.test(c.text))) captions.still = false;
     captions.tracks.push({ track: ti, cues: vtt.cues.map((c) => ({ start: c.start, end: c.end })) });
   }
   return { stage, ground, layers, captions };
