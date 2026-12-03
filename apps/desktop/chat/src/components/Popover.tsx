@@ -7,7 +7,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useChatMenu } from '@/lib/chat-menu';
-import { chatLayer } from '@/lib/chat-layer';
+import { chatLayer, CHAT_MENU_Z } from '@/lib/chat-layer';
 
 export function keepFocus(e: React.MouseEvent) {
   e.preventDefault();
@@ -86,7 +86,7 @@ export function Popover({
       left: align === 'end' ? r.right : r.left,
       top: openUp ? r.top - gap : r.bottom + gap,
       transform: `translate(${x}, ${openUp ? '-100%' : '0%'})`,
-      zIndex: 10000,
+      zIndex: CHAT_MENU_Z,
       /* The room on this side, for a bare card to use as its max-height: it scrolls inside, so its corners and
          border don't scroll away with the content. */
       ['--popover-max-h' as string]: `${room}px`,
@@ -152,15 +152,17 @@ export function Popover({
       if (e.key !== 'Escape') return;
       // With a modal open, Esc belongs to the modal, not to the popover beneath it.
       if (document.querySelector(MODAL_LAYER)) return;
+      e.preventDefault();
+      e.stopPropagation();
       latest.current.onOpenChange(false);
     };
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('blur', close);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('blur', close);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
 

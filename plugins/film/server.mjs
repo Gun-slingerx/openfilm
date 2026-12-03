@@ -1,3 +1,4 @@
+import { listReferences, importReference, patchReference, referenceImage, attachReferences } from './server/cover-references.mjs';
 // @ts-check
 /**
  * The film library's server code (studio/server/plugin-servers.mjs, plugin-hooks.mjs), answered under
@@ -595,6 +596,27 @@ export default (studio) => {
       return undefined;
     },
     /* the film's covers (covers.mjs) */
+    'GET /cover-references': async () => ({ items: await listReferences() }),
+    'POST /cover-references': async ({ req }) => {
+      try { return await importReference(await studio.readJson(req, 15 * 1024 * 1024)); }
+      catch (e) { throw new studio.HttpError(400, e.message); }
+    },
+    'PATCH /cover-references/:id': async ({ req, params }) => {
+      try { return await patchReference(params.id, await studio.readJson(req)); }
+      catch (e) { throw new studio.HttpError(400, e.message); }
+    },
+    'GET /cover-references/:id/image': async ({ params, url, res }) => {
+      let bytes;
+      try { bytes = await referenceImage(params.id, url.searchParams.get('kind')); }
+      catch { throw new studio.HttpError(404, '参考封面不存在'); }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable' });
+      res.end(bytes);
+    },
+    'POST /projects/:project/cover-references/attach': async ({ params, req }) => {
+      const at = await root(params.project);
+      try { return { items: await attachReferences(at, (await studio.readJson(req)).ids) }; }
+      catch (e) { throw new studio.HttpError(400, e.message); }
+    },
     'GET /projects/:project/covers': async ({ params }) => {
       const at = await root(params.project);
       try {

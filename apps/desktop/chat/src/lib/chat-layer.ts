@@ -8,3 +8,6 @@ export const chatLayer = (): HTMLElement => document.getElementById('of-chat-lay
 /** Whether a key or pointer event happened in the chat (its column or its layer), not in Studio around it. */
 export const inChat = (target: EventTarget | null): boolean =>
   Boolean(target && (target as Element).closest?.('.of-chat'));
+
+/** Menus shared with Studio must clear LargeDialog (10050), including their side menus. */
+export const CHAT_MENU_Z = 10100;

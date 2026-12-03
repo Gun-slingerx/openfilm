@@ -1,3 +1,4 @@
+import { CoverReferences, type CoverReference } from './CoverReferences';
 /**
  * The cover design: one large window over the edit, the film paused under it. Across its top the film's covers, one
  * tab a shape (made only when its "+" is pressed), and the platforms' preview. On its left a rail of what is put on the
@@ -34,6 +35,7 @@ import { CoverStrip } from './CoverStrip';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } from './CoverAdd';
 import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
+import { coverImageEdits } from './CoverImage';
 import { CoverAiDesign, type CoverDesign } from './CoverAiDesign';
 import { CoverCropBar, CoverCropOverlay, fillBox, type CropBox } from './CoverCrop';
 import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
@@ -931,10 +933,12 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
         <CoverLayerPanel title={t(pickedKind === 'subject' ? 'plugin.cut.covers.subject' : pickedKind === 'sticker' ? 'plugin.cut.covers.tab_sticker' : 'plugin.cut.covers.layer')} name={pickedName} onRemove={removePicked} />
       ) : <>{pictureSection}{lookSection}{layersSection}</>;
 
+  const [references, setReferences] = React.useState<CoverReference[]>([]);
   return (
     <div className="flex min-h-0 flex-1">
       <CoverAdd tab={tab} onTab={onTab} line={line} onLine={onLine} looks={list?.looks ?? null} lookNow={lookNow ? lookIdOf(lookNow.clip.src) : null}
         stage={stage} picture={pictureView} working={working} disabled={!film.film} textStyles={textStyles} stickers={stickers} pictures={pictureActions}
+        references={<CoverReferences projectId={projectId} onUse={(items) => { setReferences(items); onSide('ai'); }} />}
         onLook={applyLook} onNoLook={noLook} onWords={(kind) => addThing(null, kind)} onThing={(item) => addThing(item)} />
       <Workspace area={area} width={canvasW} under={platform ? null : crop ? (
         <div className="pt-2"><CoverCropBar stage={stage} box={crop.box} fill={crop.fill} onBox={(box) => setCrop((c) => (c ? { ...c, box } : c))} onCancel={() => setCrop(null)} onDone={cropDone} busy={finishing} /></div>
@@ -978,9 +982,22 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       </Workspace>
       <CoverSide tab={side} onTab={onSide} edit={editPanel}
         ai={(
-          <CoverAiDesign projectId={projectId} looks={looks} stage={stage} filmTitle={filmTitle} filmSeconds={outer.ms / 1000}
+          <CoverAiDesign references={references} onReferences={setReferences} projectId={projectId} looks={looks} stage={stage} filmTitle={filmTitle} filmSeconds={outer.ms / 1000}
             cover={{ ratio: shape.ratio, name: t(`plugin.cut.covers.shape_${shape.id}`), where: t(`plugin.cut.covers.where_${shape.id}`) }}
-            picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} nowWords={nowWords} onApply={applyDesign} />
+            picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} nowWords={nowWords} onApply={applyDesign}
+            onMakeImage={async ({ prompt, refs, pick, signal }) => {
+              if (!root) throw new Error('工程尚未就绪');
+              const receipt = await makeMedia(root, 'image', { out: `cover-${name}-${crypto.randomUUID()}`, prompt, ref: [...refs], ratio: shape.ratio, size: '2k' }, pick, signal);
+              const path = madePath(receipt);
+              const url = folderUrl(`../../${path}`);
+              if (!url) throw new Error('无法读取生成图片');
+              void reload();
+              return { path, url };
+            }}
+            onApplyImage={async image => {
+              const error = await edit(coverImageEdits(clips.map(c => c.clip), image.path), 'plugin.cut.covers.stepPicture');
+              if (error) throw new Error(error);
+            }} />
         )} />
       {live != null && liveRect && lookOfNow ? (
         <LiveLook rect={liveRect} stage={stage} page={libraryLookPage(lookOfNow)} slots={lookOfNow.props} words={nowWords}

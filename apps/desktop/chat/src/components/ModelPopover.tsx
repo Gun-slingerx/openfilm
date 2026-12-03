@@ -22,7 +22,7 @@ import { AgentIcon } from '@/components/AgentIcons';
 import { BrandLogo } from '@/components/BrandLogo';
 import { desktopBridge, type LocalAgentId, type RosterAgent } from '@/lib/desktop-bridge';
 import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredChoices, offeredOption, optionLabel, optionValue, shownAgents, useLocalAgents } from '@/state/local-agent-store';
-import { chatLayer } from '@/lib/chat-layer';
+import { chatLayer, CHAT_MENU_Z } from '@/lib/chat-layer';
 import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
 
 /** the card, wider when it lists the agents; the side menu's least width; the gap between them; the window's margin */
@@ -244,7 +244,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       const top = Math.max(EDGE, Math.min(row.getBoundingClientRect().top - 4, height - EDGE - h));
       setSideStyle((previous) => previous?.left === left && previous.top === top && previous.minWidth === minWidth
         && previous.maxWidth === sideMax && previous.maxHeight === maxHeight ? previous
-        : { position: 'fixed', left, top, zIndex: 10001, minWidth, width: 'max-content', maxWidth: sideMax, maxHeight });
+        : { position: 'fixed', left, top, zIndex: CHAT_MENU_Z + 1, minWidth, width: 'max-content', maxWidth: sideMax, maxHeight });
     };
     update();
     const observer = new ResizeObserver(update);

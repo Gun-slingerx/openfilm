@@ -19,7 +19,7 @@ test('every module a film\'s page loads from its host is served, and so is each 
   t.after(() => site.close());
   const seen = new Set();
   /* the timeline (the film's player), and what a page clip and Studio's thumbnails import of the host themselves */
-  const todo = ['timeline.mjs', 'overrides.mjs', 'captions.mjs'];
+  const todo = ['timeline.mjs', 'overrides.mjs', 'captions.mjs', 'vision-worker.mjs'];
   while (todo.length) {
     const name = /** @type {string} */ (todo.pop());
     if (seen.has(name)) continue;

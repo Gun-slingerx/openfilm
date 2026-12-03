@@ -13,9 +13,9 @@ import { COVER_COLORS, libraryLookPage, lookPoster, TextStyleSample, type CoverL
 import { COVER_PICTURE_STYLES, CoverLookPreview, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { coverClock } from './CoverChrome';
 
-export type CoverTab = 'look' | 'text' | 'sticker' | 'picture';
-export const COVER_TABS: readonly CoverTab[] = ['look', 'text', 'sticker', 'picture'];
-const RAIL_ICON: Record<CoverTab, React.ComponentType<{ size?: number; strokeWidth?: number }>> = { look: LayoutTemplate, text: Type, sticker: Smile, picture: ImageIcon };
+export type CoverTab = 'look' | 'reference' | 'text' | 'sticker' | 'picture';
+export const COVER_TABS: readonly CoverTab[] = ['look', 'reference', 'text', 'sticker', 'picture'];
+const RAIL_ICON: Record<CoverTab, React.ComponentType<{ size?: number; strokeWidth?: number }>> = { look: LayoutTemplate, reference: ImagePlus, text: Type, sticker: Smile, picture: ImageIcon };
 /** A line of words put on the cover from the Text tab: a title, a subtitle, body words. */
 export type CoverWords = 'title' | 'subtitle' | 'body';
 export type { CoverPictureView };
@@ -40,7 +40,8 @@ export interface CoverPictureActions {
   onUse: (path: string) => void;
 }
 
-export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, picture, working, disabled, textStyles, stickers, pictures, onLook, onNoLook, onWords, onThing }: {
+export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, picture, working, disabled, textStyles, stickers, pictures, onLook, onNoLook, onWords, onThing, references }: {
+  references?: React.ReactNode;
   tab: CoverTab;
   onTab: (tab: CoverTab) => void;
   /** the templates' kind picked ('' all) */
@@ -69,7 +70,7 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
   const items = looks?.items ?? [];
   /* the kinds that have a look in them */
   const rail = [{ id: '', name: t('plugin.cut.covers.all') }, ...(looks?.categories ?? []).filter((c) => items.some((l) => l.categories?.includes(c.id))).map((c) => ({ id: c.id, name: nameOf(c.name, language) }))];
-  const title = t(`plugin.cut.covers.tab_${tab}`);
+  const title = tab === 'reference' ? '参考封面' : t(`plugin.cut.covers.tab_${tab}`);
   return (
     <div data-cover-add="" className="flex shrink-0 border-r border-[var(--border)] bg-[var(--dialog-side)]">
       <nav role="tablist" aria-label={t('plugin.cut.covers.designTitle')} className="flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-[var(--border)] py-3">
@@ -80,7 +81,7 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
             <button key={id} type="button" role="tab" aria-selected={on} data-cover-tab-left={id} onClick={() => onTab(id)}
               className={`flex w-[56px] flex-col items-center gap-1 rounded-[10px] py-2 text-[11px] transition ${on ? 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] font-medium text-[var(--accent)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
               <Icon size={20} strokeWidth={on ? 2.1 : 1.8} />
-              <span>{t(`plugin.cut.covers.tab_${id}`)}</span>
+              <span>{id === 'reference' ? '参考封面' : t(`plugin.cut.covers.tab_${id}`)}</span>
             </button>
           );
         })}
@@ -101,7 +102,7 @@ export function CoverAdd({ tab, onTab, line, onLine, looks, lookNow, stage, pict
           </nav>
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-0.5 [scrollbar-gutter:stable]">
-          {tab === 'look' ? (
+          {tab === 'reference' ? references : tab === 'look' ? (
             <Looks looks={items} line={line} lookNow={lookNow} stage={stage} picture={picture} working={working} disabled={disabled} onLook={onLook} onNoLook={onNoLook} />
           ) : tab === 'text' ? (
             <>

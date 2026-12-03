@@ -1,3 +1,4 @@
+import { alphaChannel, packChannels } from './vision-pixels.mjs';
 /** Landmark-defined feature masks. Each channel is independent; eyes, brows and lips stay out of skin smoothing. */
 export function faceAnalysis(faces, width, height, preview = false, settings = {}) {
   const w = Math.min(preview ? 256 : 512, width),
@@ -11,7 +12,7 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
     ctx.globalCompositeOperation = 'source-over';
     draw();
     const pixels = ctx.getImageData(0, 0, w, h).data;
-    return Uint8Array.from({ length: w * h }, (_, i) => pixels[i * 4 + 3]);
+    return alphaChannel(pixels);
   };
   const polygon = (face, ids) => {
     ctx.beginPath();
@@ -104,8 +105,7 @@ export function faceAnalysis(faces, width, height, preview = false, settings = {
     : null;
   const rgba = (...channels) => {
     if (channels.every((channel) => !channel)) return undefined;
-    const data = new Uint8Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) for (let c = 0; c < 4; c++) data[i * 4 + c] = channels[c]?.[i] ?? 0;
+    const data = packChannels(w * h, channels);
     return { w, h, data, rgba: true };
   };
   const anchors = new Float32Array(4 * 6 * 4);

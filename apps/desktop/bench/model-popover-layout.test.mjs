@@ -62,6 +62,25 @@ test('agent submenus stay inside the viewport as options and window dimensions c
     await settle();
     const modelRect = await modelMenu.boundingBox();
     assert.ok(modelRect.x >= 7 && modelRect.x + modelRect.width <= 333, 'long model labels also stay within a narrow window');
+    // The cover designer uses a 10050 modal layer; its model menu is portalled outside it.
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 900, height: 650 });
+    await page.evaluate(() => {
+      const backdrop = document.createElement('div');
+      backdrop.id = 'cover-layer-fixture';
+      Object.assign(backdrop.style, { position: 'fixed', inset: '0', zIndex: '10050', background: 'white' });
+      document.body.append(backdrop);
+      document.querySelector('[data-model-picker]').style.zIndex = '10051';
+      window.coverEscapeCount = 0;
+      window.addEventListener('keydown', (event) => { if (event.key === 'Escape') window.coverEscapeCount++; });
+    });
+    await page.locator('[data-model-picker] button').first().click();
+    await page.locator('[data-agent-option="model"]').hover();
+    await page.getByRole('button', { name: 'A model with a much longer display name', exact: true }).click();
+    assert.match(await page.locator('[data-model-picker]').innerText(), /A model with a much longer display name/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-popover-panel]').count(), 0);
+    assert.equal(await page.evaluate(() => window.coverEscapeCount), 0, 'Escape closes the menu without closing the cover');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
