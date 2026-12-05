@@ -8,6 +8,7 @@ import { clipKind, FILM_FILE } from './film-doc.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'openfilm/kernel/encoders';
 import { memoryError } from 'openfilm/kernel/browser-memory';
 import { encoderWait } from './encoder-wait.mjs';
+import { FramePipeline } from './frame-pipeline.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
 import { browserCopies, gradedCopies, gradeKey, gradeRange, partialCopy, sweepSeek } from 'openfilm/kernel/seekable';
@@ -88,6 +89,17 @@ export function outOfMemory(e, workers) {
 
 export async function render(args, opts = {}) {
   const started = Date.now();
+  const clockStart = performance.now();
+  const pipelineFrames = opts.pipelineFrames ?? 2;
+  if (!Number.isInteger(pipelineFrames) || pipelineFrames < 1 || pipelineFrames > 3) throw new UsageError('pipelineFrames must be 1–3');
+  // Worker sums overlap each other and wall phases; never add them to totalMs.
+  const timings = { prepareMs: 0, renderWallMs: 0, seekMs: 0, captureMs: 0, feedMs: 0, queueWaitMs: 0,
+    warmupMs: 0, encoderDrainMs: 0, audioMs: 0, audioWaitMs: 0, muxMs: 0, cleanupMs: 0, totalMs: 0,
+    capturedSamples: 0, peakQueuedFrames: 0, peakQueuedBytes: 0, pipelineFrames };
+  const measured = async (key, work) => {
+    const start = performance.now();
+    try { return await work(); } finally { timings[key] += performance.now() - start; }
+  };
   /* how far the work before the first frame has got, 0 to 1, for a host to show (Studio's export) */
   const prepared = (/** @type {number} */ k) => opts.onPrepare?.(k);
   const { film: target, at, range } = parseTarget(args);
@@ -459,7 +471,7 @@ export async function render(args, opts = {}) {
     } else await mix(clips, to - from, sound, codec, { limit: true, signal: audioSignal });
     return sound;
   };
-  const mixSound = (codec) => prepareSound(codec).finally(() => audioStatus(null));
+  const mixSound = (codec) => measured('audioMs', () => prepareSound(codec)).finally(() => audioStatus(null));
   const audio = opts.silent || !meta.sounds.length ? Promise.resolve(null) : mixSound(audioCodec);
   audio.catch(() => {});
   /* cancelled (`signal`): stop now, not once every browser has drawn the frame it is on; the finally closes them */
@@ -607,7 +619,7 @@ export async function render(args, opts = {}) {
           const failed = behind?.then(() => new Promise(() => {}));
           failed?.catch(() => {});
           const encoded = encode({ film, a: chunk.a, b: chunk.b, file: store.drawing(chunk) }, { fps, rate, samples, shutter, alpha, duration: end, first: f0, format: f, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds, encoderTimeoutMs: opts.encoderTimeoutMs,
-            sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
+            pipelineFrames, timings, measured, sourceFrame: selection ? (frame) => selectionFrame(selection.spans, frame) : (frame) => frame, drawn, failed })
             .then((held) => { heldFrames += held; return store.finished(chunk, used); });
           encoded.catch(() => {});
           encodes.push(encoded);
@@ -740,6 +752,8 @@ export async function render(args, opts = {}) {
       opts.onEncoder?.(encoder);
       await drawAll(format);
     };
+    timings.prepareMs = performance.now() - clockStart;
+    const renderStart = performance.now();
     try {
       await drawChecked();
     } catch (e) {
@@ -766,15 +780,17 @@ export async function render(args, opts = {}) {
         await drawAll(format);
       }
     }
+    timings.renderWallMs = performance.now() - renderStart;
     if (process.stderr.isTTY && !opts.onProgress) process.stderr.write('\n');
     for (const p of pages) problems.push(...p.problems);
 
     waitingOnAudio = true;
     if (audioPhase) opts.onPhase?.(audioPhase);
-    let sound = await audio;
+    let sound = await measured('audioWaitMs', () => audio);
     if (sound && format.audio.join('\0') !== audioCodec.join('\0')) sound = await mixSound(format.audio);
     waitingOnAudio = false;
     audioSignal.throwIfAborted();
+    const muxStart = performance.now();
     const after = [...format.tag, ...(extname(out) === '.mp4' ? ['-movflags', '+faststart'] : [])];
     /* the parts straight into `out`, with the sound: a page's frames are on the disk twice at most while it is written,
        not three times (a long page drawn as PNG for an editing project is gigabytes). A part with nothing to add is
@@ -799,8 +815,10 @@ export async function render(args, opts = {}) {
         await joined(['-c', 'copy']);
       }
     }
+    timings.muxMs = performance.now() - muxStart;
     failed = false;
   } finally {
+    const cleanupStart = performance.now();
     if (!failed) opts.onPhase?.('finishing');
     audioStop.abort();
     await audio.catch(() => {});
@@ -816,13 +834,16 @@ export async function render(args, opts = {}) {
     await probe.close();
     /* a render that failed or was cancelled may have left a browser stuck: those are not lent again */
     await pool?.give(lent, { retire: failed });
+    timings.cleanupMs = performance.now() - cleanupStart;
   }
   const seconds = (Date.now() - started) / 1000;
   /* the film is drawn, so every copy it plays is said to be used: the project's other copies no one used for a month,
      or made from a file changed since, go (seekable.mjs sweepSeek; once a day) */
   await sweepSeek(root);
+  timings.totalMs = performance.now() - clockStart;
   return {
     out,
+    timings,
     encoder,
     ...(software ? { software } : {}),
     ...(straightFrames ? { straight: straightFrames } : {}),
@@ -955,7 +976,7 @@ function alphaWatch() {
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
  * promise that rejects when the part before it fails, stops this one at its next frame with that error.
  */
-async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null }) {
+async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha, duration, first = a, format, onFrame, still, opaque, signal, frameHolds = null, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, pipelineFrames = 2, timings, measured }) {
   /* a 4:2:0 picture wants even dimensions. A --scale between two pixels (1920 x .667) makes the browser's surface
      1281 wide: the file was written, and every strict H.264 encoder after it said `width not divisible by 2`.
      Crop the odd last column or row on the way in: scaling 1281 to 1280 would resample the whole frame, a crop keeps
@@ -993,7 +1014,15 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   signal?.addEventListener('abort', stop, { once: true });
   let previous = null, held = 0;
   const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
+  const queue = new FramePipeline(async ({ frame, lastSample }) => {
+    await measured('feedMs', async () => {
+      await wait(Promise.race([write(enc.proc.stdin, frame), ended, ...(failed ? [failed] : [])]));
+      if (watch) await wait(Promise.race([write(watch.proc.stdin, frame), unwatched]));
+    });
+    if (lastSample) onFrame();
+  }, { capacity: pipelineFrames, signal });
   try {
+    const warmStart = performance.now();
     /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
        two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
        first part), so a frame is the same however many browsers share the render. They warm the tab, not the
@@ -1003,6 +1032,7 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
       await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
       await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
     }
+    timings.warmupMs += performance.now() - warmStart;
     for (let f = a; f < b; f++) {
       if (signal?.aborted) {
         stop();
@@ -1013,25 +1043,26 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
         throw showsThrough(`by ${fmt(sourceFrame(f) / fps)}`);
       }
       for (let k = 0; k < samples; k++) {
+        await measured('queueWaitMs', () => queue.ready());
         const t = (sourceFrame(f) + (samples > 1 ? (k / samples - 0.5) * shutter : 0)) / fps;
         let frame = previous;
         if (!frame || !frameHolds || frameHolds.has(sourceFrame(f))) {
           /* the page is told which of the frame's pictures this is: one with noise of its own seeds it by the sample,
              so the pictures averaged differ even where they are at one t (`--shutter 0`) */
-          await film.seek(Math.min(Math.max(0, t), duration - 1e-4), { sample: k, samples });
-          frame = await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+          await measured('seekMs', () => film.seek(Math.min(Math.max(0, t), duration - 1e-4), { sample: k, samples }));
+          frame = await measured('captureMs', () => film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 }));
+          timings.capturedSamples++;
           previous = frame;
         } else held++;
-        await wait(Promise.race([write(enc.proc.stdin, frame), ended, ...(failed ? [failed] : [])]));
-        if (watch) await wait(Promise.race([write(watch.proc.stdin, frame), unwatched]));
+        queue.push({ frame, lastSample: k === samples - 1 }, frame.length);
       }
-      onFrame();
     }
+    await queue.drain();
     enc.proc.stdin.end();
     watch?.proc.stdin.end();
     drawn();
     /* Keep cancellation and the inactivity deadline active while ffmpeg flushes its last frames too. */
-    await wait(enc.done);
+    await measured('encoderDrainMs', () => wait(enc.done));
     if (watch) {
       const code = await wait(watch.ended);
       if (watch.clear) throw showsThrough('in its last frames');
@@ -1040,8 +1071,11 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
     return held;
   } catch (error) {
     stop();
+    await queue.drain().catch(() => {});
     throw error;
   } finally {
+    timings.peakQueuedFrames = Math.max(timings.peakQueuedFrames, queue.peakFrames);
+    timings.peakQueuedBytes = Math.max(timings.peakQueuedBytes, queue.peakBytes);
     signal?.removeEventListener('abort', stop);
     enc.proc.stdin.destroy();
     watch?.proc.stdin.destroy();

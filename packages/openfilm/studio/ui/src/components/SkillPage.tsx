@@ -472,7 +472,7 @@ function Origin({ skill }: { skill: SkillEntry }) {
   return (
     <>
       <div title={o.from === 'made' ? undefined : o.address} className="mt-2 flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--text-faint)]">{icon}<span className="truncate">{text}</span></div>
-      {/* added from an address, not from Discover: OpenFilm has not looked at it */}
+      {/* added from an address, not from Discover: CutFlow has not looked at it */}
       {o.from === 'link' ? <p className="mt-1 text-[13px] leading-[17px] text-[var(--text-muted)]">{t('gallery.unlisted')}</p> : null}
     </>
   );

@@ -199,14 +199,19 @@ test('a cover as a video\'s first frame: that frame only, the rest and its sound
   const video = join(root, 'out.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=25:d=1', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video]);
+  const audio = () => execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-map', '0:a', '-c:a', 'copy', '-f', 'adts', '-']);
+  const originalAudio = audio();
   const { coverAsFirstFrame } = await import('./covers.mjs');
   await coverAsFirstFrame(root, folder, video, { w: 320, h: 180 }, 'h264');
   /* the mean color of frame n, as r,g,b */
   const colorOf = (/** @type {number} */ n) => execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-vf', `select=eq(n\\,${n}),scale=1:1`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
     .toJSON().data;
   const [r0, g0] = colorOf(0);
+  const [r1, g1] = colorOf(1);
   const [r5, g5] = colorOf(5);
   assert.ok(g0 > 200 && r0 < 60, `the first frame is the cover (${r0},${g0})`);
+  assert.ok(r1 > 200 && g1 < 60, 'the very next frame is the original picture');
+  assert.deepEqual(audio(), originalAudio, 'encoded audio is unchanged');
   assert.ok(r5 > 200 && g5 < 60, `the others are the film's (${r5},${g5})`);
   const streams = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,nb_frames', '-of', 'csv=p=0', video], { encoding: 'utf8' }).trim();
   assert.match(streams, /video,25/);

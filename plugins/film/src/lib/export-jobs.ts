@@ -83,6 +83,8 @@ export interface ExportJob {
   software?: boolean;
   /** Shared browser limit selected for an editing-project export. */
   renderWorkers?: number;
+  /** Render phase durations in ms; worker and audio sums can overlap wall time. */
+  renderTimings?: Record<string, number>;
   /** Maximum simultaneous postprocessing tasks in an editing-project pipeline. */
   postWorkers?: number;
   error?: string;

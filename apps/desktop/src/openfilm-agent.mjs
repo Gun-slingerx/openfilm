@@ -116,9 +116,9 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
           if (needsSignIn) { offer = null; error = null; return; }
           /* status 0: Studio could not reach it */
           if (response.status) refused = true;
-          throw new Error(body?.error?.message || body?.message || `OpenFilm answered ${response.status}.`);
+          throw new Error(body?.error?.message || body?.message || `CutFlow answered ${response.status}.`);
         }
-        if (!Array.isArray(body?.data)) throw new Error('OpenFilm did not return its model catalog.');
+        if (!Array.isArray(body?.data)) throw new Error('CutFlow did not return its model catalog.');
         const got = agentOffer(body, account.baseUrl);
         if (JSON.stringify(got) !== JSON.stringify(offer)) {
           if (offer) refreshSessions();
@@ -127,7 +127,7 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
         offer = got;
         needsSignIn = false;
         refused = false;
-        error = got.models.length ? null : 'OpenFilm has no agent models available right now.';
+        error = got.models.length ? null : 'CutFlow has no agent models available right now.';
         askAfter = Date.now() + FRESH_MS;
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
@@ -169,8 +169,8 @@ export function createOpenFilmAgent({ dataDir, readAccount, signIn, cancelSignIn
     switchAccount: () => action(async () => { closeSessions(); await cancelSignIn(); await signOut(); await signIn({ add: true }); }),
     async harness() {
       await refresh();
-      if (!account?.key || needsSignIn) throw Object.assign(new Error('Sign in to OpenFilm in Settings → Agents or Services.'), { code: 'sign-in' });
-      if (!visibleModels().length) throw new Error(error || 'The OpenFilm agent has no visible models available.');
+      if (!account?.key || needsSignIn) throw Object.assign(new Error('Sign in to CutFlow in Settings → Agents or Services.'), { code: 'sign-in' });
+      if (!visibleModels().length) throw new Error(error || 'The CutFlow agent has no visible models available.');
       return { home: join(dataDir, 'agents', 'openfilm', 'pi'), models: visibleModels(), model: firstModel(), env: { OPENFILM_ACCOUNT_KEY: account.key } };
     },
   };

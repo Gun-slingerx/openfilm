@@ -25,7 +25,7 @@ import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsGroup, SettingsSegmented, settingsError } from './ui';
 
 /** The built-in schemes are named for the app whose keys they give. */
-const SCHEME_NAMES: Record<(typeof BUILT_IN_SCHEMES)[number], string> = { openfilm: 'OpenFilm', premiere: 'Premiere Pro', fcp: 'Final Cut Pro X' };
+const SCHEME_NAMES: Record<(typeof BUILT_IN_SCHEMES)[number], string> = { openfilm: 'CutFlow', premiere: 'Premiere Pro', fcp: 'Final Cut Pro X' };
 
 /** A row: its words and keys; `held`: combinations pressed while another is held (K, then J). */
 type Row = { id: string; label: string; keys: readonly string[]; action?: ActionId; held?: readonly (readonly string[])[] };
@@ -108,7 +108,7 @@ function KeysEditor({ owner }: { owner: string }) {
     const whose = table.actions.find((a) => a.id === id)?.owner ?? null;
     if (whose === owner) return actionName(id);
     const plugin = whose ? plugins.find((p) => p.id === whose) : null;
-    const by = whose ? (plugin && inLanguage(plugin.title, lang)) ?? whose : 'OpenFilm';
+    const by = whose ? (plugin && inLanguage(plugin.title, lang)) ?? whose : 'CutFlow';
     return `${by} › ${actionName(id)}`;
   }, [table, owner, plugins, lang, actionName, t]);
   const ownIds = React.useMemo(() => table.actions.filter(mine).map((a) => a.id), [table, mine]);

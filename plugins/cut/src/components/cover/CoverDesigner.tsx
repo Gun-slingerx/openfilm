@@ -982,9 +982,9 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
       </Workspace>
       <CoverSide tab={side} onTab={onSide} edit={editPanel}
         ai={(
-          <CoverAiDesign references={references} onReferences={setReferences} projectId={projectId} looks={looks} stage={stage} filmTitle={filmTitle} filmSeconds={outer.ms / 1000}
+          <CoverAiDesign references={references} onReferences={setReferences} projectId={projectId} looks={looks} stage={stage}
             cover={{ ratio: shape.ratio, name: t(`plugin.cut.covers.shape_${shape.id}`), where: t(`plugin.cut.covers.where_${shape.id}`) }}
-            picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} nowWords={nowWords} onApply={applyDesign}
+            picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} onApply={applyDesign}
             onMakeImage={async ({ prompt, refs, pick, signal }) => {
               if (!root) throw new Error('工程尚未就绪');
               const receipt = await makeMedia(root, 'image', { out: `cover-${name}-${crypto.randomUUID()}`, prompt, ref: [...refs], ratio: shape.ratio, size: '2k' }, pick, signal);
@@ -995,6 +995,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
               return { path, url };
             }}
             onApplyImage={async image => {
+              if (pictureFileOf(partNow(isCoverPicture)?.clip)) throw new Error('底图已锁定，请应用模板排版方案。');
               const error = await edit(coverImageEdits(clips.map(c => c.clip), image.path), 'plugin.cut.covers.stepPicture');
               if (error) throw new Error(error);
             }} />

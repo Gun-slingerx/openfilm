@@ -702,7 +702,7 @@ function LangWords({ entry, lang, words, onSaved }: { entry: string; lang: strin
           return (
             <label key={f} className="block">
               <span className="mb-1 flex items-baseline justify-between text-[12px] text-[var(--text-muted)]">
-                {/* whose this word is in this language: theirs, OpenFilm's translation, or none yet */}
+                {/* whose this word is in this language: theirs, CutFlow's translation, or none yet */}
                 <span className="inline-flex items-center gap-2">{t(`words.field_${f}`)}{state !== 'source' ? <span className={`rounded-full px-1.5 py-px text-[11px] font-medium ${BADGE[by(f)]}`}>{t(off && by(f) === 'none' ? 'words.by_untranslated' : `words.by_${by(f)}`)}</span> : null}</span><span className={`tabular-nums ${[...value].length > LIMITS[f] ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}`}>{[...value].length} / {LIMITS[f]}</span></span>
               {long ? <textarea value={value} rows={2} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} resize-y py-2 leading-relaxed`} />
                 : <input value={value} onChange={(e) => setDraft({ ...draft, [f]: e.target.value })} placeholder={t('words.none')} className={`${field} h-9`} />}

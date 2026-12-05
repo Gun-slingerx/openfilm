@@ -77,7 +77,7 @@ export function excerptOf(words: string): string {
 const nameOf = (code: string) => LANGUAGES.find((l) => l.code === code)?.name ?? code;
 
 /* the draft, kept on this computer until it is published, with no time limit: writing is only ever here (nothing of
-   it reaches OpenFilm's service before Publish); the share drafts' place, kept a week, read once and let go. A listed
+   it reaches CutFlow's service before Publish); the share drafts' place, kept a week, read once and let go. A listed
    article's next version has a draft of its own (`:<owner>/<name>`), so writing it never takes a new one's place. */
 const DRAFT_AT = 'openfilm.article-draft';
 const OLD_DRAFT_AT = 'openfilm.share-draft:article';

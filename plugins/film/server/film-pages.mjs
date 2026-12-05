@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { GL_COUNT, HOST_FLAG, folderFiles } from '../lib/host.mjs';
 import { referenceSource } from 'openfilm/kernel/media-links';
-import { DEFAULT_STAGE, filmHtml } from '../lib/film-doc.mjs';
+import { NEW_FILM_STAGE, filmHtml } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readPrefs } from 'openfilm/kernel/server/prefs';
@@ -29,7 +29,7 @@ const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
 const PAGE_SCALE = `(()=>{try{if(parent===window)return;const k=Number(new URL(parent.location.href).searchParams.get('film-dpr'));if(k>0)Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>k})}catch{}})();`;
 
 /** The film a project with none yet is previewed as: empty, at the stage's first size. */
-const NO_ASSETS = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
+const NO_ASSETS = filmHtml({ stage: { ...NEW_FILM_STAGE }, tracks: [] });
 
 /**
  * What the film serves of the projects (pages.mjs PageSource): each folder's files, with the film's scripts in its

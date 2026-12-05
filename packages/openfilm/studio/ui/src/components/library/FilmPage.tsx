@@ -187,7 +187,7 @@ function UpNext({ film, films }: { film: FilmExample; films: readonly FilmExampl
   if (!others.length) return null;
   const choices = [
     { id: 'all' as const, label: t('communityHome.profileAll') },
-    ...(sameMaker.length && sameMaker.length < others.length ? [{ id: 'maker' as const, label: maker?.displayName || (byOpenFilm(film.owner) ? 'OpenFilm' : makerName(film.owner ?? '')) }] : []),
+    ...(sameMaker.length && sameMaker.length < others.length ? [{ id: 'maker' as const, label: maker?.displayName || (byOpenFilm(film.owner) ? 'CutFlow' : makerName(film.owner ?? '')) }] : []),
     ...(sameSort.length && sameSort.length < others.length ? [{ id: 'sort' as const, label: kind(film.category) ?? '' }] : []),
   ];
   const list = pick === 'maker' ? sameMaker : pick === 'sort' ? sameSort : [...sameMaker, ...others.filter((f) => !mine(f))];
@@ -232,7 +232,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const entry = filmEntry(film);
   const own = Boolean(me && owner && me.toLowerCase() === owner.toLowerCase());
   const official = byOpenFilm(owner);
-  const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
+  const shownName = profile?.displayName || (official ? 'CutFlow' : makerName(owner));
   const title = film.title;
   const kind = kindOf(film.category);
   const length = lengthOf(film.duration);
@@ -263,7 +263,7 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
   const fileUrl = React.useCallback((path: string) => sourcesApi.exampleFileUrl(film.id, path), [film.id]);
 
   /* the film it plays: streamed from where the Community put it (its sizes picked as it plays); else the index's video;
-     else (one shared from OpenFilm before it was streamed) the render kept in its folder; undefined while asked */
+     else (one shared from CutFlow before it was streamed) the render kept in its folder; undefined while asked */
   const streamed = film.playback?.master ?? null;
   const [rendered, setRendered] = React.useState<string | null | undefined>(streamed || film.video ? null : undefined);
   React.useEffect(() => {

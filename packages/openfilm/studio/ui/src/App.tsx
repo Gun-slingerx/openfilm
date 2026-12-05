@@ -18,6 +18,8 @@ import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
 import { pluginApi } from './lib/plugin-api';
 import { go, openDocument } from './lib/navigate';
+import { setConversationSwitch } from './lib/conversation-switch';
+import { switchConversationDocument } from './lib/conversation-document';
 import { WhatsNew } from './components/WhatsNew';
 import { sourcesApi } from './lib/project-sources';
 import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-page';
@@ -48,21 +50,31 @@ export function App() {
 
   useEffect(() => {
     const conversationDocument = (event: Event) => {
-      const request = (event as CustomEvent<{ owner: string; conversation: string; result?: Promise<void> }>).detail;
+      const request = (event as CustomEvent<{ owner: string; conversation: string; isCurrent?: () => boolean; signal?: AbortSignal; result?: Promise<void> }>).detail;
       request.result = (async () => {
+        const isCurrent = request.isCurrent ?? (() => true);
+        if (!isCurrent()) return;
         const current = projectIn(location.pathname);
         if (!current) throw new Error('请先打开项目');
-        const { project } = await pluginApi('film').post<{ project: { id: string } }>(
-          `projects/${encodeURIComponent(current)}/conversation-document`, { conversation: request.conversation });
-        if (location.pathname !== `/projects/${current}`) throw new Error('编辑文档已切换，请重新选择对话');
-        if (project.id !== current) {
-          const saves: Promise<void>[] = [];
-          window.dispatchEvent(new CustomEvent('openfilm:leave-document', { detail: saves }));
-          await Promise.all(saves);
-          await openDocument(project.id);
-        }
+        await switchConversationDocument({
+          current, isCurrent,
+          resolve: async () => {
+            const { project } = await pluginApi('film').post<{ project: { id: string } }>(
+              `projects/${encodeURIComponent(current)}/conversation-document`, { conversation: request.conversation });
+            if (location.pathname !== `/projects/${current}`) throw new Error('编辑文档已切换，请重新选择对话');
+            return project.id;
+          },
+          save: async () => {
+            const saves: Promise<void>[] = [];
+            window.dispatchEvent(new CustomEvent('openfilm:leave-document', { detail: saves }));
+            await Promise.all(saves);
+          },
+          open: (id) => openDocument(id, isCurrent, request.signal),
+        });
       })();
     };
+    const switchState = (event: Event) => setConversationSwitch((event as CustomEvent<{ busy: boolean; error?: string }>).detail);
+    window.addEventListener('openfilm:conversation-switch-state', switchState);
     window.addEventListener('openfilm:conversation-document', conversationDocument);
     const onPop = () => setRoute({ path: location.pathname, workspace: history.state?.workspace as string | undefined });
     window.addEventListener('popstate', onPop);
@@ -72,7 +84,7 @@ export function App() {
       if (event.type !== 'open') return;
       if (tabs) tabs.openRequest(event.to); else go(event.to);
     }, { watch: true });
-    return () => { window.removeEventListener('openfilm:conversation-document', conversationDocument); window.removeEventListener('popstate', onPop); stop(); };
+    return () => { window.removeEventListener('openfilm:conversation-switch-state', switchState); setConversationSwitch({ busy: false }); window.removeEventListener('openfilm:conversation-document', conversationDocument); window.removeEventListener('popstate', onPop); stop(); };
   }, []);
 
   /* no project in the address: the one opened last that is still there, else the Projects window (`none`); with

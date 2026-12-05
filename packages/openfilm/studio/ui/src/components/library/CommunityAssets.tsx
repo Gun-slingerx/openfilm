@@ -220,7 +220,7 @@ export function PackCard({ pack, hands }: { pack: LibraryPack; hands: AssetsHand
   const count = useCount();
   const cat = pack.cats[0] ?? '';
   const name = nameOf(pack.name, hands.lang);
-  const by = pack.by ? makerName(pack.by) : 'OpenFilm';
+  const by = pack.by ? makerName(pack.by) : 'CutFlow';
   return (
     <div {...opener(() => hands.onPack(pack))} className={styles.pack} data-pack-card={pack.id} aria-label={name}>
       <div className={styles.packFace}>

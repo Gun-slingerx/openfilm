@@ -17,7 +17,7 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@openfilm/film/page';
+import { applyOps, NEW_FILM_STAGE, EditError, FILM, filmApi, filmHead } from '@openfilm/film/page';
 import { type Film, type Op, type ProjectFilm } from '@openfilm/film/page';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
@@ -25,8 +25,8 @@ import { ApiError, projectEvents } from 'openfilm/studio';
 
 export type FilmState = { value: Film; rev: string };
 
-/** The film of a project with none yet: empty, at the stage's first size (plugins/film/lib/film-doc.mjs DEFAULT_STAGE). */
-export const emptyFilm = (): Film => ({ stage: { ...DEFAULT_STAGE }, tracks: [] });
+/** The film of a project with none yet: empty, at the stage's first size (plugins/film/lib/film-doc.mjs NEW_FILM_STAGE). */
+export const emptyFilm = (): Film => ({ stage: { ...NEW_FILM_STAGE }, tracks: [] });
 type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
 
 /**

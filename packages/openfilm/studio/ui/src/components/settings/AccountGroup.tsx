@@ -40,7 +40,7 @@ export function AccountGroup() {
 
   if (!own) return (
     <SettingsGroup title={t('settings.account.group')}>
-      <SettingsItem mark={<User size={18} aria-hidden />} title="OpenFilm"
+      <SettingsItem mark={<User size={18} aria-hidden />} title="CutFlow"
         description={<span role="status">{t(hook.accountLoadFailed ? 'settings.account.loadFailed' : 'settings.account.loading')}</span>}
         control={hook.accountLoadFailed ? <SettingsButton onClick={hook.retryAccount}>{t('settings.account.retry')}</SettingsButton> : null} />
     </SettingsGroup>
@@ -49,7 +49,7 @@ export function AccountGroup() {
   const state = accountState(own, signing);
   const signedIn = state === 'signed-in' || state === 'env';
   const email = own.account;
-  const name = own.profile?.name || email || 'OpenFilm';
+  const name = own.profile?.name || email || 'CutFlow';
   /* under the name: the email, when the name is not it */
   const line = state === 'env' ? t('settings.account.env').replace('{env}', own.env)
     : state === 'signed-in' ? (email && email !== name ? email : t('settings.account.signedIn'))

@@ -35,7 +35,7 @@ const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 export function commandScript(node, cli, { ffmpeg = null, env = {} } = {}) {
   const set = [...Object.entries(env).map(([k, v]) => `${k}=${sq(v)}`), ...(ffmpeg ? [`PATH=${sq(ffmpeg)}:"$PATH"`] : []),
     ...Object.entries(node.env).map(([k, v]) => `${k}=${sq(v)}`)];
-  return `#!/bin/sh\n# OpenFilm's own copy of the openfilm command (written by the app; changes are lost)\n${set.map((s) => `${s} `).join('')}OPENFILM_NO_UPDATE_CHECK=1 exec ${sq(node.command)} ${sq(cli)} "$@"\n`;
+  return `#!/bin/sh\n# CutFlow's own copy of the openfilm command (written by the app; changes are lost)\n${set.map((s) => `${s} `).join('')}OPENFILM_NO_UPDATE_CHECK=1 exec ${sq(node.command)} ${sq(cli)} "$@"\n`;
 }
 
 /** The same for Windows: a `.cmd` (what a command line there finds as `openfilm`). @param {{ command: string, env: Record<string, string> }} node @param {string} cli */
@@ -44,7 +44,7 @@ export function commandScriptWindows(node, cli, { ffmpeg = null, env = {} } = {}
   const esc = (v) => String(v).replace(/%/g, '%%');
   const set = [...Object.entries(env).map(([k, v]) => `set "${k}=${esc(v)}"\r\n`), ...(ffmpeg ? [`set "PATH=${esc(ffmpeg)};%PATH%"\r\n`] : []),
     ...Object.entries(node.env).map(([k, v]) => `set "${k}=${esc(v)}"\r\n`)];
-  return `@echo off\r\nrem OpenFilm's own copy of the openfilm command (written by the app; changes are lost)\r\nsetlocal\r\n${set.join('')}set OPENFILM_NO_UPDATE_CHECK=1\r\n"${esc(node.command)}" "${esc(cli)}" %*\r\n`;
+  return `@echo off\r\nrem CutFlow's own copy of the openfilm command (written by the app; changes are lost)\r\nsetlocal\r\n${set.join('')}set OPENFILM_NO_UPDATE_CHECK=1\r\n"${esc(node.command)}" "${esc(cli)}" %*\r\n`;
 }
 
 /**
@@ -85,6 +85,6 @@ export function installOpenfilmCommand(dir, { node = nodeRuntime(), platform = p
 export function claudeEnvFile(bin, theirs, platform = process.platform) {
   if (platform === 'win32') return null;
   const file = join(dirname(bin), theirs ? `claude-env-${createHash('sha256').update(theirs).digest('hex').slice(0, 8)}.sh` : 'claude-env.sh');
-  writeFileSync(file, `# OpenFilm's: the app's openfilm first (written by the app; changes are lost)\n${theirs ? `[ -f ${sq(theirs)} ] && . ${sq(theirs)}\n` : ''}export PATH=${sq(bin)}:"$PATH"\n`);
+  writeFileSync(file, `# CutFlow's: the app's openfilm first (written by the app; changes are lost)\n${theirs ? `[ -f ${sq(theirs)} ] && . ${sq(theirs)}\n` : ''}export PATH=${sq(bin)}:"$PATH"\n`);
   return file;
 }

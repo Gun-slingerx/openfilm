@@ -1,4 +1,5 @@
 // @ts-check
+import { conditionalJson } from './conditional-json.mjs';
 /**
  * OpenFilm Studio's server: one process for the whole editor. Three origins, so a web page can never reach the editor:
  *
@@ -1627,7 +1628,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* what its plugins add as it opens (plugin-hooks.mjs): the film library's film as it reads now */
         const added = await openedByPlugins(project.path, { folder });
         requireProject();
-        return json(res, 200, { project, folder, ...added });
+        return conditionalJson(req, res, { project, folder, ...added });
       }
       if (req.method === 'PATCH') {
         const { name } = /** @type {{ name?: string }} */ (await readJson(req));
@@ -1878,8 +1879,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* `folder=1`: with where its files are served (another project's media, shown from this one) */
         if (url.searchParams.get('folder') === '1') return json(res, 200, { ...soundsOfVideoFiles(project.path, await listFiles(project.path)), folder: pages.folderUrl(project) });
         const document = mediaDocument(outer, resolve(project.path));
-        if (document === resolve(project.path)) return json(res, 200, soundsOfVideoFiles(document, await listFiles(document)));
-        return json(res, 200, filesFrom(soundsOfVideoFiles(document, await listFiles(document)), relative(document, resolve(project.path)).split(sep).join('/')));
+        if (document === resolve(project.path)) return conditionalJson(req, res, soundsOfVideoFiles(document, await listFiles(document)));
+        return conditionalJson(req, res, filesFrom(soundsOfVideoFiles(document, await listFiles(document)), relative(document, resolve(project.path)).split(sep).join('/')));
       }
       /* the body is the file itself, streamed to disk: an import of any size */
       if (req.method === 'PUT') {

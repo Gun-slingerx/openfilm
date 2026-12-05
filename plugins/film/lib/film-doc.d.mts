@@ -102,6 +102,7 @@ export type FilmDoc = {
 
 export declare const FILM_FILE: 'film.html';
 export declare const DEFAULT_STAGE: Readonly<{ w: number; h: number }>;
+export declare const NEW_FILM_STAGE: Readonly<{ w: number; h: number }>;
 export declare const SPEED_MIN: number;
 export declare const SPEED_MAX: number;
 export declare const MEDIA_RATE_MIN: number;

@@ -183,7 +183,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
           )}
         />
       </SettingsGroup>
-      {/* what OpenFilm takes on this computer, and where its projects live: one row, its page a click away */}
+      {/* what CutFlow takes on this computer, and where its projects live: one row, its page a click away */}
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
@@ -245,7 +245,7 @@ function AboutGroup() {
   return (
     <SettingsGroup title={t('settings.about.group')}>
       <SettingsItem
-        title={info ? `OpenFilm ${info.version}` : 'OpenFilm'}
+        title={info ? `CutFlow ${info.version}` : 'CutFlow'}
         description={status}
         control={inApp || !info?.checking ? null : (
           <SettingsButton disabled={state === 'checking'} onClick={check}>{t('settings.about.check')}</SettingsButton>
@@ -343,7 +343,7 @@ function AppAboutGroup() {
   return (
     <SettingsGroup title={t('settings.about.group')}>
       <SettingsItem
-        title={`OpenFilm ${s?.version ?? ''}`.trim()}
+        title={`CutFlow ${s?.version ?? ''}`.trim()}
         badge={s?.channel === 'beta' ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-0.5 text-[11.5px] text-[var(--text-muted)]">beta</span> : null}
         description={description}
         control={control}

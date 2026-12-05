@@ -381,7 +381,7 @@ const INSET_RIGHT = 138;
 
 export const host: StudioHost = {
   version: 1,
-  name: 'OpenFilm',
+  name: 'CutFlow',
   projectChanged,
   conversations: {
     get: conversationList.get,

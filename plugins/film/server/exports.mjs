@@ -145,7 +145,7 @@ export { exportsRoot };
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
  *   at: number, startedAt: number | null, finishedAt: number | null, draftsRefused?: string, diskFull?: boolean, software?: boolean,
- *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[] }} ExportJob
+ *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], renderTimings?: Record<string, number> }} ExportJob
  */
 
 /** Whether an error is the disk being full, in ffmpeg's words or the system's (a Mac, Linux, Windows). @param {unknown} e */
@@ -1127,7 +1127,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
       onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
       /* drawn without a graphics chip: said on the export while it runs, slowly */
-      onSoftware: () => update(job, { software: true }) });
+      onSoftware: () => update(job, { software: true }) }).then(result => {
+        if (result.timings) update(job, { renderTimings: result.timings });
+        return result;
+      });
   };
 
   /** @param {ExportJob} job @param {string} root @param {string} dir @param {AbortSignal} signal @param {string} [timeline] */

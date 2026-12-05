@@ -333,13 +333,13 @@ function AccountsList({ onPick, toast }: { onPick: () => void; toast: ReturnType
       {on ? <Check className={styles.accountTick} aria-hidden /> : null}
     </button>
   );
-  const currentName = current?.displayName || own?.profile?.name || own?.account || 'OpenFilm';
+  const currentName = current?.displayName || own?.profile?.name || own?.account || 'CutFlow';
   return (
     <>
       {line('current', current?.avatar ?? own?.profile?.avatar, currentName, current?.name, true, onPick)}
       {others.map((other) => {
         const page = other.account ? profilesSeen.ownOf(other.account) : null;
-        const name = page?.displayName || page?.name || other.profile?.name || other.account || 'OpenFilm';
+        const name = page?.displayName || page?.name || other.profile?.name || other.account || 'CutFlow';
         const signOut = t('appMenu.signOutOf').replace('{name}', name);
         return (
           <div key={other.id} className={styles.accountEntry} role="presentation">

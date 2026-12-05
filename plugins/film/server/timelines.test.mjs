@@ -51,6 +51,7 @@ test('independent edits cannot change the original document; stable internal sco
   const before = await readFile(join(root, 'film.html'), 'utf8');
   const { created } = await createTimeline(root, { revision: 0, name: 'B' });
   const b = await readTimeline(root, created.id);
+  assert.deepEqual(b.value.stage, { w: 1080, h: 1920 });
   await editTimeline(root, created.id, b.rev, [{ op: 'insert', clip: { src: '../../assets/b.mp4', id: 'b' } }]);
   assert.equal((await readTimeline(root, created.id)).value.tracks[0].clips[0].id, 'b');
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before);

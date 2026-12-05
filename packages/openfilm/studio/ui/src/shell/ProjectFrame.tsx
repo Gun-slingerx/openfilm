@@ -41,6 +41,7 @@ import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
 import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
+import { useConversationSwitch } from '../lib/conversation-switch';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
 
@@ -503,6 +504,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
   /* a sidebar page (the Community, the library, the projects) drawn over the editor: the editor under it takes no
      focus and no keys (2026-11-30: Cut's speed window opened over the Community) */
   const covered = useSidePageShown();
+  const switching = useConversationSwitch();
   return (
     <>
       {failure ? (
@@ -515,13 +517,17 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
-            <TopBar frame={state} />
-            <div style={editorDisplay} inert={picking || state.editorHidden || covered}>
+            <div style={{ display: 'contents' }} inert={switching.busy}><TopBar frame={state} /></div>
+            <div style={editorDisplay} inert={picking || state.editorHidden || covered || switching.busy}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>
           </div>
         </div>
+        {switching.busy && <div role="status" className="absolute right-4 top-16 z-[10060] rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-sm text-[var(--text-muted)] shadow-lg">
+          {switching.error ? '工作台未能切换，请重新选择对话重试。编辑内容已保留。' : '正在加载所选对话的工作台…'}
+        </div>}
+        <div style={{ display: 'contents' }} inert={switching.busy}>
         {picking && <div style={editorDisplay}><NewWorkbenchPage frame={state} /></div>}
         <div ref={slotRefs.over} style={editorDisplay} />
         <PageWindows frame={state} />
@@ -529,6 +535,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
         {!state.editorHidden && <LayoutOver frame={state} />}
         <div ref={slotRefs.overLibrary} style={editorDisplay} />
         <PageAsks frame={state} />
+        </div>
       </div>
       {/* in a layer of its own, as the page is one: the toast stays under the dialogs put on the body */}
       <div className="fixed"><Toast toast={state.toast.current} /></div>

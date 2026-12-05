@@ -35,8 +35,8 @@ function readAccount(child, { fresh = false } = {}) {
     const receive = (message) => {
       if (message?.type === 'account' && message.id === id) finish(message.error ? new Error(message.error) : null, message.account);
     };
-    const exited = () => finish(new Error('Studio stopped while reading the OpenFilm account.'));
-    const timer = setTimeout(() => finish(new Error('Studio did not answer about the OpenFilm account.')), 8000);
+    const exited = () => finish(new Error('Studio stopped while reading the CutFlow account.'));
+    const timer = setTimeout(() => finish(new Error('Studio did not answer about the CutFlow account.')), 8000);
     child.on('message', receive);
     child.once('exit', exited);
     child.postMessage({ type: 'account:read', id, fresh });
@@ -92,7 +92,7 @@ async function takeOver(home, log) {
 function fork({ port, env, secrets = null, onOpen, onBrowser, onAsk, onRelease, log }) {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(ENTRY, [], {
-      serviceName: 'OpenFilm Studio',
+      serviceName: 'CutFlow Studio',
       env: { ...env, ...nodeProxyVariables(env), OPENFILM_STUDIO_PORT: String(port) },
       stdio: 'pipe',
     });

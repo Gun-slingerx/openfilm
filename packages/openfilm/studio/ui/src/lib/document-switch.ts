@@ -10,14 +10,18 @@ let pending: { id: string; done: () => void } | null = null;
 /** Sent only when the target's first picture has actually drawn (or its error is visible). */
 export function documentShown(id: string): void { if (pending?.id === id) pending.done(); }
 
-export async function presentDocument(id: string, commit: () => void): Promise<void> {
+export async function presentDocument(id: string, commit: () => void, superseded?: AbortSignal): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
+  let stopWaiting = () => {};
   const ready = new Promise<void>((resolve) => {
     const done = () => { clearTimeout(timer); if (pending?.id === id) pending = null; resolve(); };
     pending = { id, done };
+    stopWaiting = done;
     // Broken/unsupported previews cannot hold input forever. Their normal error UI remains visible.
     timer = setTimeout(done, 3500);
   });
+  superseded?.addEventListener('abort', stopWaiting, { once: true });
+  if (superseded?.aborted) stopWaiting();
   document.documentElement.dataset.documentSwitch = 'true';
   try {
     if (document.startViewTransition) {
@@ -36,6 +40,7 @@ export async function presentDocument(id: string, commit: () => void): Promise<v
       commit(); await ready;
     }
   } finally {
+    superseded?.removeEventListener('abort', stopWaiting);
     documentShown(id);
     delete document.documentElement.dataset.documentSwitch;
     clearPreparedDocument(id);

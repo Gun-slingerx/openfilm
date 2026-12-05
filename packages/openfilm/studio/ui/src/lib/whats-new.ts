@@ -60,7 +60,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "On Windows, OpenFilm's folder goes in your Videos folder wherever you moved it, and a projects folder you choose in Settings › Storage gets the asset library beside it."
+        "text": "On Windows, CutFlow's folder goes in your Videos folder wherever you moved it, and a projects folder you choose in Settings › Storage gets the asset library beside it."
       },
       {
         "kind": "fixed",
@@ -232,7 +232,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "Windows では OpenFilm のフォルダが、移動先にかかわらず「ビデオ」フォルダに置かれます。「設定 › ストレージ」でプロジェクトフォルダを選ぶと、素材ライブラリはその隣に置かれます。"
+        "text": "Windows では CutFlow のフォルダが、移動先にかかわらず「ビデオ」フォルダに置かれます。「設定 › ストレージ」でプロジェクトフォルダを選ぶと、素材ライブラリはその隣に置かれます。"
       },
       {
         "kind": "fixed",
@@ -318,7 +318,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "Windows에서 OpenFilm 폴더는 동영상 폴더를 어디로 옮겼든 그 안에 생깁니다. 설정 › 저장소에서 프로젝트 폴더를 고르면 에셋 라이브러리는 그 옆에 놓입니다."
+        "text": "Windows에서 CutFlow 폴더는 동영상 폴더를 어디로 옮겼든 그 안에 생깁니다. 설정 › 저장소에서 프로젝트 폴더를 고르면 에셋 라이브러리는 그 옆에 놓입니다."
       },
       {
         "kind": "fixed",
@@ -404,7 +404,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "En Windows, la carpeta de OpenFilm va en tu carpeta Vídeos, dondequiera que la hayas movido, y una carpeta de proyectos elegida en Ajustes › Almacenamiento lleva la biblioteca de recursos al lado."
+        "text": "En Windows, la carpeta de CutFlow va en tu carpeta Vídeos, dondequiera que la hayas movido, y una carpeta de proyectos elegida en Ajustes › Almacenamiento lleva la biblioteca de recursos al lado."
       },
       {
         "kind": "fixed",

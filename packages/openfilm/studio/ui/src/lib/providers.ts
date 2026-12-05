@@ -434,7 +434,7 @@ type LocalAccount = {
 let readingAccount: Promise<LocalAccount> | null = null;
 function readLocalAccount() {
   readingAccount ??= call<LocalAccount>('/openfilm/account', { signal: AbortSignal.timeout(4000) }).then((next) => {
-    if (!next.account || !next.signingIn) throw new Error('Studio did not return the OpenFilm account.');
+    if (!next.account || !next.signingIn) throw new Error('Studio did not return the CutFlow account.');
     /* the services' own read wins once it is there */
     if (!snapshot) tellAccount(next.account);
     return next;

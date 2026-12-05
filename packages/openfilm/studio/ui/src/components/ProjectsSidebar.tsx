@@ -82,7 +82,7 @@ function AccountCard() {
   );
   const state = accountState(own, signingIn);
   const signedIn = state === 'signed-in' || state === 'env';
-  const name = own.profile?.name || own.account || 'OpenFilm';
+  const name = own.profile?.name || own.account || 'CutFlow';
   if (signedIn) {
     return (
       <a className={styles.account} href={own.keysUrl} target="_blank" rel="noreferrer" data-projects-account="signed-in">

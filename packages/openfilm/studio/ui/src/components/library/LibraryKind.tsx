@@ -167,7 +167,7 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
             </div>
             <dl className="library-details-facts">
               {item.group ? <><dt>{t('desktopNavigation.libPackLabel')}</dt><dd>{packName(item.group)}</dd></> : null}
-              <dt>{t('desktopNavigation.libMaker')}</dt><dd>{item.by ? makerName(item.by) : 'OpenFilm'}</dd>
+              <dt>{t('desktopNavigation.libMaker')}</dt><dd>{item.by ? makerName(item.by) : 'CutFlow'}</dd>
               <dt>{t('desktopNavigation.libKind')}</dt><dd>{t(`assetDrawer.cat_${cat}`)}</dd>
             </dl>
             {item.group ? <button type="button" className="side-page-quiet library-details-out" onClick={() => takeOut(item.group)}><Trash2 size={14} strokeWidth={1.8} aria-hidden />{t('desktopNavigation.libPackOut').replace('{name}', packName(item.group))}</button> : null}

@@ -27,7 +27,7 @@ export function FilmBy({ owner, size = 18 }: { owner: string | undefined; size?:
   return (
     <span className={styles.by}>
       <MakerPicture name={owner} size={size} avatar={profile?.avatar ?? null} fallback={<MakerMark name={owner} size={size} />} />
-      <span className={styles.byName}>{profile?.displayName || (official ? 'OpenFilm' : makerName(owner))}</span>
+      <span className={styles.byName}>{profile?.displayName || (official ? 'CutFlow' : makerName(owner))}</span>
     </span>
   );
 }

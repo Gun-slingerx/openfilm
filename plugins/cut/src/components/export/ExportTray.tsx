@@ -215,6 +215,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                 ) : null}
               </div>
               <JobLine job={job} cancelling={cancelling(job)} t={t} />
+              {job.renderTimings && <RenderTimings values={job.renderTimings} t={t} />}
             </li>
           ))}
         </ul>
@@ -329,4 +330,16 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
       {error}
     </p>
   );
+}
+
+/** Durations are aggregates only: no per-frame history or unbounded UI updates. */
+function RenderTimings({ values, t }: { values: Record<string, number>; t: (key: string) => string }) {
+  const keys = ['prepareMs', 'renderWallMs', 'seekMs', 'captureMs', 'feedMs', 'queueWaitMs', 'encoderDrainMs', 'audioMs', 'audioWaitMs', 'muxMs', 'totalMs'];
+  return <details className="mt-2 text-[11px] text-[var(--text-muted)]">
+    <summary className="cursor-pointer">{t('plugin.cut.exportTray.timings.title')}</summary>
+    <dl className="mt-1 space-y-0.5 tabular-nums">{keys.filter(key => Number.isFinite(values[key])).map(key =>
+      <div key={key} className="flex justify-between gap-2"><dt>{t(`plugin.cut.exportTray.timings.${key}`)}</dt><dd>{(values[key] / 1000).toFixed(2)} s</dd></div>
+    )}</dl>
+    <p className="mt-1 text-[var(--text-faint)]">{t('plugin.cut.exportTray.timings.overlap')}</p>
+  </details>;
 }

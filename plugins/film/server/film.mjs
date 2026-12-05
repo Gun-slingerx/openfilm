@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
+import { NEW_FILM_STAGE, FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
 import { filmMerged, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill } from './person-edits.mjs';
 
@@ -23,8 +23,8 @@ export { EditError };
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue @typedef {import('./ops.mjs').Op} Op */
 
-/** What a folder starts as: one 1920×1080 stage and no clips. */
-export const EMPTY_FILM = Object.freeze({ stage: Object.freeze({ w: 1920, h: 1080 }), tracks: Object.freeze([]) });
+/** What a folder starts as: one portrait stage and no clips. */
+export const EMPTY_FILM = Object.freeze({ stage: NEW_FILM_STAGE, tracks: Object.freeze([]) });
 
 /** The revision of a film.html text: what an edit is made against. */
 export const revOf = (/** @type {string} */ text) => createHash('sha256').update(text).digest('hex').slice(0, 16);

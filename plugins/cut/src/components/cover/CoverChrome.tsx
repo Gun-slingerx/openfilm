@@ -177,6 +177,7 @@ export function CoverFooter({ busy, ready, onCancel, onDone }: { busy: boolean; 
   const t = useT();
   return (
     <div data-cover-footer="" className="flex h-[58px] shrink-0 items-center justify-end gap-2.5 border-t border-[var(--border)] px-5">
+      <span className="mr-auto text-[12px] text-[var(--text-faint)]">{t('plugin.cut.covers.setAsCoverNote')}</span>
       <button type="button" data-cover-cancel="" onClick={onCancel} disabled={busy}
         className="h-9 rounded-[9px] bg-[var(--bg-field)] px-5 text-[13px] text-[var(--text)] ring-1 ring-[var(--border)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">{t('plugin.cut.covers.cancel')}</button>
       <button type="button" data-cover-done="" onClick={onDone} disabled={busy || !ready}

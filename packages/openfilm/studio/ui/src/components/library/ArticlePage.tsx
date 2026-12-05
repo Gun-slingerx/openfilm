@@ -288,7 +288,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   const link = workUrl(entry);
   const official = byOpenFilm(owner);
   const own = Boolean(me && me.toLowerCase() === owner.toLowerCase());
-  const shownName = profile?.displayName || (official ? 'OpenFilm' : makerName(owner));
+  const shownName = profile?.displayName || (official ? 'CutFlow' : makerName(owner));
   /* its words in the app's language: its author's when they wrote it in that one, else the Community's translation */
   const title = got && got.language === language ? got.title : listed ? articleTitle(listed, language) : got?.title ?? '';
   const about = got && got.language === language ? got.about : listed ? articleAbout(listed, language) : got?.about ?? '';
@@ -337,7 +337,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
   /* what sort of post it is (lib/community-tutorials postForm): a text post is its words alone */
   const form = listed ? postForm(listed) : (got?.body.length ?? 0) >= 600 ? 'article' : 'text';
   /* its picture under its title, as a Reddit post's: a film's, a picture's or an article's own (lib/community-tutorials
-     postForm); never for a text post, nor one of OpenFilm's drawn covers */
+     postForm); never for a text post, nor one of CutFlow's drawn covers */
   const withCover = listed ? hasPicture(listed) && postForm(listed) !== 'text' : Boolean(got?.cover) && (got?.body.length ?? 0) >= 600;
 
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);

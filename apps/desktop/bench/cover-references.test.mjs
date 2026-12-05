@@ -73,6 +73,10 @@ test('cover references stay compact; template and image modes route, preview, ap
     assert.deepEqual(asked.attachments,['assets/frame.jpg',...attached.map(id=>`assets/cover-references/${id}.jpg`)]);
     assert.match(asked.prompt,/first reference is primary/);
     assert.match(asked.prompt,/Never copy people/);
+    assert.equal(await page.getByRole('button',{name:'AI 生图',exact:true}).isDisabled(),true);
+    assert.doesNotMatch(asked.prompt,/The film:/);
+    assert.equal(generations.length,0);
+    await page.getByRole('button',{name:'测试空白封面'}).click();
     await page.getByRole('button',{name:'AI 生图',exact:true}).click();
     await page.getByRole('button',{name:'选择生图模型'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('[data-model-tag="image"]')?.textContent.includes('Seedream 5.5'));
@@ -83,8 +87,8 @@ test('cover references stay compact; template and image modes route, preview, ap
     assert.equal(generations.length,1);
     assert.equal(generations[0].via,'volcengine');
     assert.equal(generations[0].model,seed);
-    assert.deepEqual(generations[0].args.ref,asked.attachments);
-    assert.match(generations[0].args.prompt,/Image 1 is the current video subject/);
+    assert.deepEqual(generations[0].args.ref,asked.attachments.slice(1));
+    assert.match(generations[0].args.prompt,/No current video subject/);
     assert.match(generations[0].args.prompt,/first is primary/);
     assert.equal(await page.evaluate(()=>document.body.dataset.appliedImage),undefined);
     await page.getByRole('button',{name:'应用生成封面',exact:true}).click();

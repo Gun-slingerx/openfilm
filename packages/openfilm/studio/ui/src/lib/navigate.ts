@@ -33,12 +33,14 @@ export function openProject(projectId: string): void {
 
 /** Keep the existing workspace shell; only the document scope is replaced. */
 let documentSwitch: Promise<void> | null = null;
-export async function openDocument(projectId: string): Promise<void> {
+export async function openDocument(projectId: string, isCurrent: () => boolean = () => true, superseded?: AbortSignal): Promise<void> {
   // A second tab click cannot race native identity, the route or preview ownership.
   while (documentSwitch) await documentSwitch.catch(() => {});
   const work = async () => {
+    if (!isCurrent()) return;
     const signal = AbortSignal.timeout(8000);
     const [read, files] = await Promise.all([api.read(projectId, signal), api.files(projectId, signal)]);
+    if (!isCurrent()) return;
     prepareDocument(projectId, read, files);
     try {
       if (studioHost?.tabs) {
@@ -50,7 +52,7 @@ export async function openDocument(projectId: string): Promise<void> {
       await presentDocument(projectId, () => {
         history.replaceState({ workspace }, '', keepKey(`/projects/${encodeURIComponent(projectId)}`));
         window.dispatchEvent(new PopStateEvent('popstate'));
-      });
+      }, superseded);
     } finally { clearPreparedDocument(projectId); }
   };
   documentSwitch = work();

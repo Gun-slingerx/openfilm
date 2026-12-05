@@ -41,6 +41,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
     </html>
 
 - The viewport is the film's frame, in CSS pixels; without it, 1920×1080.
+- When designing a cover from a supplied base image, keep that exact asset, framing and appearance. Compose editable title, descriptive copy and decorative elements on transparent layers above it. Use the visible subject and the user's brief for copy. Conversation, project, timeline and file names are organizational metadata and only belong on the cover if the user explicitly requests them. Extra style references guide typography and layout.
 - Each `<section>` is a track of clips that do not overlap; any clip goes on any track. The sections are the tracks as Studio's timeline shows them, top first: the first one's pictures are on top, so titles go before the footage they cover, and the background last. What a page does not paint is transparent; a moment with no clip is black.
 - Put a new clip on a track that is free at its time and holds clips like it: titles with titles, footage with footage, sound with sound. Add a track only for a clip that must be over or under one already there at that time, and leave no track empty.
 - A track the person `locked` is theirs: change nothing on it. A `hidden` track shows and plays nothing; a `muted` one plays no sound.

@@ -457,7 +457,7 @@ export function createRoster(deps) {
       const wasDisconnected = choices.disconnected.includes(id);
       /* connecting one is choosing it: it is shown in the chat (and among the person's agents in Settings) */
       save({ ...choices, shown: { ...choices.shown, [id]: true }, disconnected: choices.disconnected.filter((a) => a !== id) });
-      if (id === 'openfilm') return deps.openfilm?.connect() ?? { ok: false, error: 'The OpenFilm agent is unavailable.' };
+      if (id === 'openfilm') return deps.openfilm?.connect() ?? { ok: false, error: 'The CutFlow agent is unavailable.' };
       try {
         if (isOwn(id)) {
           deps.closeSessions(id);
@@ -488,7 +488,7 @@ export function createRoster(deps) {
      * that fails leaves it as it was, with what it said.
      */
     async switchAccount(id) {
-      if (id === 'openfilm') return deps.openfilm?.switchAccount() ?? { ok: false, error: 'The OpenFilm agent is unavailable.' };
+      if (id === 'openfilm') return deps.openfilm?.switchAccount() ?? { ok: false, error: 'The CutFlow agent is unavailable.' };
       /* one that switches in a session of its own (CodeBuddy: /logout there, then its sign-in): its sessions close, so
          the next message starts on the account signed in then, and that session opens in Terminal. Its "Done" alone
          changed nothing: nothing said where to switch, and nothing opened (2026-11-30, a Windows report) */

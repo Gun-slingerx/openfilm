@@ -264,7 +264,7 @@ export function ExportCenter(props: ExportCenterProps) {
   /* the covers exported as pictures with a video: the main one, until others are ticked */
   const [coverPick, setCoverPick] = React.useState<readonly string[] | null>(null);
   /* the film's cover as the video's first frame (platforms that take the first frame show it) */
-  const [coverFirst, setCoverFirst] = React.useState(false);
+  const [coverFirst, setCoverFirst] = React.useState(true);
   const coversTicked = coverPick ?? (props.covers?.main ? [props.covers.main] : []);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   const [defaultFolder, setDefaultFolder] = React.useState<string>('');
@@ -425,14 +425,8 @@ export function ExportCenter(props: ExportCenterProps) {
   const outMs = dest === 'alpha' && alphaBlock ? alphaBlock.durMs : rangeMs;
   const selectedVideoPreset = exportPreset(s.video.preset);
   const videoCodec: ExportVideoCodec = codecAvailable(s.video.codec, can) && VIDEO_CODECS.includes(s.video.codec) ? s.video.codec : 'h264';
-  /* the cover put first: the one shaped most like the video (the main one when two are as close) */
-  const firstCover = React.useMemo(() => {
-    const list = props.covers?.list ?? [];
-    if (!list.length) return null;
-    const want = filmFrameRatio(resolveFrame(s.video.frame), props.stage);
-    const off = (c: CoverInfo) => Math.abs(Math.log(c.stage.w / c.stage.h / want)) - (c.folder === props.covers?.main ? 1e-6 : 0);
-    return [...list].sort((a, b) => off(a) - off(b))[0]!.folder;
-  }, [props.covers, s.video.frame, props.stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Only the cover explicitly confirmed by “Set as cover”, never an unconfirmed alternate shape. */
+  const firstCover = props.covers?.list.find((c) => c.folder === props.covers?.main)?.folder ?? null;
   const firstCoverInfo = props.covers?.list.find((c) => c.folder === firstCover);
   const firstCoverRatio = firstCoverInfo ? shapeOf(firstCoverInfo.stage).ratio : '';
   /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
@@ -796,7 +790,7 @@ export function ExportCenter(props: ExportCenterProps) {
                     {props.covers.list.length ? t('plugin.cut.covers.exportEdit') : t('plugin.cut.covers.exportMake')} ›
                   </button>
                   <Hint>{t('plugin.cut.covers.exportHint')}</Hint>
-                  {props.covers.list.length ? (
+                  {firstCover ? (
                     <label className={`mt-2 flex items-start gap-2 text-[12px] ${videoCodec === 'h264' || videoCodec === 'hevc' ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>
                       <input type="checkbox" data-export-cover-first="" className="mt-0.5" checked={coverFirst} disabled={!(videoCodec === 'h264' || videoCodec === 'hevc')}
                         onChange={(e) => setCoverFirst(e.target.checked)} />

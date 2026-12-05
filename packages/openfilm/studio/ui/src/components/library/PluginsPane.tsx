@@ -399,8 +399,8 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
      other plugins (OpenFilm's own, then the catalog's), three at most */
   const byUse = (a: SkillEntry, b: SkillEntry) => (stats[b.uid]?.installs ?? 0) - (stats[a.uid]?.installs ?? 0);
   const relatedSkill = (k: SkillEntry) => ({ key: k.uid, icon: isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={32} /> : <SkillMark size={32} />,
-    title: words(k).title, note: communityOf(k) ? makerOf(k) : 'OpenFilm', onOpen: () => open(k.uid) });
-  const relatedOwn = (p: Plugin) => ({ key: `plugin:${p.id}`, icon: <WorkbenchMark plugin={p} size={32} />, title: pluginWords(p).title, note: 'OpenFilm', onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) });
+    title: words(k).title, note: communityOf(k) ? makerOf(k) : 'CutFlow', onOpen: () => open(k.uid) });
+  const relatedOwn = (p: Plugin) => ({ key: `plugin:${p.id}`, icon: <WorkbenchMark plugin={p} size={32} />, title: pluginWords(p).title, note: 'CutFlow', onOpen: () => open(`${PLUGIN_PAGE}${p.id}`) });
   const ownShown = (p: Plugin) => !p.soon && !p.skill && Boolean(p.workbench || p.tab || p.mcpServers);
   const relatedFor = (o: { skill: SkillEntry } | { plugin: Plugin }) => {
     if ('plugin' in o) return [...own.filter((p) => p.id !== o.plugin.id && ownShown(p)).map(relatedOwn), ...offered.filter((k) => isPlugin(k)).sort(byUse).map(relatedSkill)].slice(0, 3);
@@ -766,7 +766,7 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
         ...mine.map(skillWork),
         /* OpenFilm's own plugins (those it comes with, none someone else made: its workbenches, not those still to come)
            are its works too, on its page as anyone's plugins are on theirs, each opening its own page; a connector is
-           OpenFilm's as a provider is, of no account */
+           CutFlow's as a provider is, of no account */
         ...(byOpenFilm(who) ? own.filter((p) => !p.skill && ownBench(p) && !p.mcpServers && !p.soon && matches(pluginWords(p).title, pluginWords(p).summary, p.id)).map((p): CreatorResource => {
           const { likes, installs } = pluginCounts(p);
           return {

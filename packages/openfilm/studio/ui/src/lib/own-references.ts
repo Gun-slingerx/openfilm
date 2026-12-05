@@ -102,7 +102,7 @@ export function factsOf(ref: StudioRef): string {
     }
     /* not this project: another, whose files show how it is made */
     case 'example': return [
-      `example ${quote(ref.title, 80)} (another OpenFilm project, not this one: read its files for how it is made, its README.md first)`,
+      `example ${quote(ref.title, 80)} (another CutFlow project, not this one: read its files for how it is made, its README.md first)`,
       ref.folder ? `folder ${ref.folder}` : 'its folder could not be fetched: read it at its source',
       ...(ref.files ?? []).map((file) => `its ${file.plugin} file ${file.path} in that folder`),
       ref.end ? `its ${ref.start?.toFixed(3) ?? '0.000'}–${ref.end.toFixed(3)} s${ref.segment ? ` (${quote(ref.segment, 60)})` : ''}` : 'the whole of it',
@@ -113,7 +113,7 @@ export function factsOf(ref: StudioRef): string {
       const model = ref.models[0];
       const how = ref.via
         ? `speak in it with \`openfilm get tts --via ${ref.via}${model ? ` --model ${model}` : ''} --voice ${ref.id}\`${ref.models.length > 1 ? ` (models: ${ref.models.join(', ')})` : ''}`
-        : `not connected: the person connects ${ref.service} or OpenFilm in Studio's Settings › Services first`;
+        : `not connected: the person connects ${ref.service} or CutFlow in Studio's Settings › Services first`;
       /* a pair ("a+b") speaks a dialogue: the same command, a turn a line */
       const pair = ref.id.includes('+') ? 'two voices speaking a dialogue: each line of --text is one turn, taking turns from the first, or start a line with 1: or 2: for whose' : null;
       return [`voice ${quote(ref.name, 80)} of ${ref.service} for voice-over, id \`${ref.id}\``, ref.language ? `speaks ${ref.language}` : null, pair, how].filter(Boolean).join(' · ');

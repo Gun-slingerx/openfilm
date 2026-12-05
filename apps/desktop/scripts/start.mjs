@@ -42,7 +42,7 @@ const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The OpenFilm Dev apps running now (their main process), wherever they were started from. */
 function running() {
   if (process.platform !== 'darwin') return [];
-  const found = spawnSync('/usr/bin/pgrep', ['-f', `${identity.productName}.app/Contents/MacOS/Electron`], { encoding: 'utf8' });
+  const found = spawnSync('/usr/bin/pgrep', ['-f', `^/[^\n]*/${identity.productName.replace('CutFlow', '(CutFlow|OpenFilm)')}\\.app/Contents/MacOS/Electron( |$)`], { encoding: 'utf8' });
   return found.stdout.split('\n').filter(Boolean).map(Number).filter((pid) => pid !== process.pid);
 }
 const alive = (/** @type {number} */ pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -75,7 +75,7 @@ if (process.platform === 'darwin') {
   const version = require('electron/package.json').version;
   const productVersion = require('../package.json').version;
   /* .dev/ is git-ignored */
-  const runtime = join(desktop, '.dev', 'runtime', `${version}-openfilm-dev-v2-${productVersion}${process.env.OPENFILM_DEV_LANE ? `-${process.env.OPENFILM_DEV_LANE}` : ''}`);
+  const runtime = join(desktop, '.dev', 'runtime', `${version}-cutflow-dev-v1-${productVersion}${process.env.OPENFILM_DEV_LANE ? `-${process.env.OPENFILM_DEV_LANE}` : ''}`);
   bundle = join(runtime, `${identity.productName}.app`);
   const marker = join(runtime, 'ready');
   /* the executable keeps Electron's own name: Electron decides `app.isPackaged` from it. The name people see comes

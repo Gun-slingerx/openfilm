@@ -300,7 +300,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
               </Empty>
             )}
           </Card>
-          {/* how to publish each kind, and the Community's rules, in OpenFilm itself (the creator studio's guide), not on a site */}
+          {/* how to publish each kind, and the Community's rules, in CutFlow itself (the creator studio's guide), not on a site */}
           <Card title={t('studio.guides')} data="guides" all={() => showPluginsLine('studio', 'guide')}>
             <ul className={styles.guides}>
               {[...GUIDE_KINDS, 'rules' as const].map((kind) => (

@@ -842,7 +842,7 @@ export function ProjectsView({
                 <SortButton sort={sort} onSort={next => { setSort(next); setReversed(false); }} />
                 <FileViewControl value={display} onChange={onDisplay} />
                 <Tooltip label={t('projectMenu.more')}><button type="button" className={styles.iconButton} aria-label={t('projectMenu.more')} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setContext({ x: rect.left, y: rect.bottom, keys: [...selected] }); }}><MoreHorizontal size={16} /></button></Tooltip>
-                {/* OpenFilm's recycle bin: what was deleted in OpenFilm, projects and everything else, to put back */}
+                {/* CutFlow's recycle bin: what was deleted in CutFlow, projects and everything else, to put back */}
                 {onBin ? <Tooltip label={t('recycleBin.title')}><button type="button" className={styles.iconButton} aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={16} strokeWidth={1.7} /></button></Tooltip> : null}
               </span>
             </div>}

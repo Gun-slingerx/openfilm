@@ -16,6 +16,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { MonitorDown, Puzzle, Settings } from 'lucide-react';
+import { useConversationSwitch } from '@/lib/conversation-switch';
 import { api, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -215,7 +216,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
         {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
-            colours, beside OpenFilm's mark; what it adds is said in its dialog */}
+            colours, beside CutFlow's mark; what it adds is said in its dialog */}
         {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
           <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
             className="openfilm-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
@@ -453,6 +454,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     </Tooltip>
     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
+  const switching = useConversationSwitch();
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
@@ -469,7 +471,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
         </div>
       </div>
     )}
-    <div className={tabStyles.editorHeader}>{children}</div>
+    <div className={tabStyles.editorHeader} inert={switching.busy}>{children}</div>
     {open && <aside id={id} ref={sidebar.drawer} data-project-sidebar data-docked={docked || undefined}
       data-studio-host-panel aria-label={t('projectBrowser.sidebar')} className={tabStyles.sidebar}
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>

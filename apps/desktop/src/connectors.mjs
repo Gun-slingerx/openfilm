@@ -55,7 +55,7 @@ const ID = /^[a-z][a-z0-9-]{0,31}$/;
 function callbackPage(page) {
   const [title, words] = page.ok ? ['Connected', 'You can close this tab and go back to OpenFilm.'] : ['Not connected', page.message];
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  return `<!doctype html><meta charset="utf-8"><title>OpenFilm · ${esc(title)}</title><body style="font:15px system-ui;background:#1e1e1e;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="font-size:22px">${esc(title)}</h1><p style="color:#aaa">${esc(words)}</p></div>`;
+  return `<!doctype html><meta charset="utf-8"><title>CutFlow · ${esc(title)}</title><body style="font:15px system-ui;background:#1e1e1e;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="font-size:22px">${esc(title)}</h1><p style="color:#aaa">${esc(words)}</p></div>`;
 }
 
 /**
@@ -105,7 +105,7 @@ export function createConnectors(o) {
       onRedirect: (url) => {
         if (!opened.value) throw new Error('signed out');
         /* the page is the service's to name: one that is not a web page is never handed to the system to open */
-        if (!signInPage(url)) throw new Error(`The service's sign-in page is not a web address (${url.protocol}), so OpenFilm did not open it.`);
+        if (!signInPage(url)) throw new Error(`The service's sign-in page is not a web address (${url.protocol}), so CutFlow did not open it.`);
         return o.openExternal(url.href);
       },
     });
@@ -113,7 +113,7 @@ export function createConnectors(o) {
 
   /** The tools a connected server offers, as its page lists them (read-only ones apart from those that change things). */
   const toolsOf = async (def, provider) => {
-    const client = new McpClient({ name: 'OpenFilm', version: '1' });
+    const client = new McpClient({ name: 'CutFlow', version: '1' });
     await client.connect(new StreamableHttpTransport({ url: def.url, authProvider: adaptOAuthProvider(provider), openGetStream: false, fetch: doFetch }));
     try {
       const tools = await client.listTools({ timeoutMs: 20_000 });
@@ -189,14 +189,14 @@ export function createConnectors(o) {
       return doFetch(def.url, { method: req.method ?? 'POST', headers, ...(body && req.method !== 'GET' ? { body } : {}) });
     };
     let bearer = await token(id);
-    if (!bearer) { res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Sign in to ${def.title ?? id} in OpenFilm first.` })); return; }
+    if (!bearer) { res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Sign in to ${def.title ?? id} in CutFlow first.` })); return; }
     let answer;
     try {
       answer = await send(bearer);
       if (answer.status === 401) {
         await answer.body?.cancel().catch(() => {});
         bearer = await token(id, true);
-        if (!bearer) { res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Sign in to ${def.title ?? id} in OpenFilm again.` })); return; }
+        if (!bearer) { res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `Sign in to ${def.title ?? id} in CutFlow again.` })); return; }
         answer = await send(bearer);
       }
     } catch (e) {
@@ -273,7 +273,7 @@ export function createConnectors(o) {
           const answer = await callback.waitForCallback(await provider.state());
           if (abort.signal.aborted) throw new Error('cancelled');
           const done = await authorizeMcp(provider, { serverUrl: def.url, authorizationCode: answer.code, ...(answer.iss ? { iss: answer.iss } : {}), fetch: doFetch, signal: abort.signal });
-          if (done !== 'AUTHORIZED') throw new Error('The service did not let OpenFilm in.');
+          if (done !== 'AUTHORIZED') throw new Error('The service did not let CutFlow in.');
         }
         const offered = await toolsOf(def, provider);
         write(id, { ...read(id), ...offered, connectedAt: Date.now(), expired: false });

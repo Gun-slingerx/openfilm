@@ -535,7 +535,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
     </button>
   );
   /* a name with no account in the Community is no one: everything there is an account's (River: "现在我们一切都需要账号的"),
-     so its page says the account does not exist, as X's does, with the way back; OpenFilm's own always is */
+     so its page says the account does not exist, as X's does, with the way back; CutFlow's own always is */
   if (account === false && !official && !own) {
     return (
       <div className={styles.page} data-community-scroll="" data-creator-page={name} data-creator-missing="">
@@ -562,7 +562,7 @@ export function CreatorPage({ name, resources: given, saved = [], liked = [], pr
     <div className={styles.page} data-community-scroll="" data-creator-page={name}>
       <div className={styles.profile}>
         <div className={styles.profileTop}>
-          {/* their background: one OpenFilm draws; one's own changes it from here */}
+          {/* their background: one CutFlow draws; one's own changes it from here */}
           <BackgroundView background={background} className={styles.profileBand} data-creator-background={background}>
             {own && profile ? (
               <button type="button" className={styles.profileBandEdit} onClick={() => setEditing('background')} data-creator-change-background>

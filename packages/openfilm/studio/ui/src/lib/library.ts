@@ -496,7 +496,7 @@ export function takeFavorites(ids: readonly string[]): void {
 }
 
 /** Who made a thing of the Community, as said: OpenFilm's own account by its name (with its tick where shown). */
-export const makerName = (by: string): string => (by.toLowerCase() === 'openfilm' ? 'OpenFilm' : by);
+export const makerName = (by: string): string => (by.toLowerCase() === 'openfilm' ? 'CutFlow' : by);
 /** Whether a thing of the Community was published by OpenFilm itself. */
 export const byOpenFilm = (by: string | undefined): boolean => by?.toLowerCase() === 'openfilm';
 

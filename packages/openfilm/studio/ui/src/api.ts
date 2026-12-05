@@ -1,3 +1,4 @@
+import { validatedReadCache } from './lib/validated-read-cache';
 /**
  * Studio's API, as the editor calls it (studio/server/server.mjs). Same origin, so the launch key travels as the
  * cookie `/open` set; writes are refused from any other origin.
@@ -28,7 +29,7 @@ export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: st
 /** Media a project is missing (studio/server/media-reconnect.mjs): a link that leads nowhere (`linked`), or a file its clips name that is gone; `was`: where it was. */
 /** What the listed projects take on disk, the biggest first, in bytes: `clearable` is the cache that is made again when needed. */
 /** What OpenFilm takes on disk (studio/server/storage.mjs): each project by kind (`linked`: a folder elsewhere, opened in
-    place), and OpenFilm's other folders */
+    place), and CutFlow's other folders */
 export type ProjectUsage = { id: string; name: string; path: string; linked?: boolean; total: number; media: number; cache: number; clearable: number; history: number; talk: number };
 export type StorageUsage = {
   projects: ProjectUsage[]; total: number; clearable: number;
@@ -54,12 +55,21 @@ export class ApiError extends Error {
 
 /** Writes on their way (edits, renames…): a reload for a new Studio waits for them (studioVersion). */
 let writing = 0;
+const recentReads = validatedReadCache();
+async function checkedRead<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return recentReads.read<T>(path, tag => fetch(`/api/${path}`, {
+    signal, cache: 'no-store', headers: tag ? { 'if-none-match': tag } : undefined,
+  }), (response, body) => {
+    if (response.status === 401) markLocked();
+    return new ApiError(String(body.error ?? `Studio answered ${response.status}`), response.status, body);
+  });
+}
 
 /** `/api/<path>`, its JSON answer; an ApiError when Studio refuses (lib/plugin-api calls a plugin's routes this way). */
 export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
   const write = (rest.method ?? 'GET') !== 'GET';
-  if (write) writing += 1;
+  if (write) { writing += 1; if (!path.endsWith('/opened')) recentReads.invalidate(); }
   try {
     const res = await fetch(`/api/${path}`, {
       ...rest,
@@ -71,7 +81,7 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
     if (!res.ok) throw new ApiError(String(body.error ?? `Studio answered ${res.status}`), res.status, body);
     return body as T;
   } finally {
-    if (write) writing -= 1;
+    if (write) { writing -= 1; if (!path.endsWith('/opened')) recentReads.invalidate(); }
   }
 }
 
@@ -167,13 +177,13 @@ export const api = {
   offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
   /** the project as Studio reads it, with what its plugins add (the film library: its film) */
   read: async (id: string, signal?: AbortSignal) => {
-    const read = await call<ProjectRead>(p(id), { signal });
+    const read = await checkedRead<ProjectRead>(p(id), signal);
     if (typeof read?.rev !== 'string' || !read.project) throw new Error('Studio did not return the project.');
     return read;
   },
   /** the person opened it here: the one `openfilm open` alone comes back to */
   opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
-  files: (id: string, signal?: AbortSignal) => call<Listing>(`${p(id)}/files`, { signal }),
+  files: (id: string, signal?: AbortSignal) => checkedRead<Listing>(`${p(id)}/files`, signal),
   /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
   filesWithFolder: (id: string) => call<Listing & { folder: string }>(`${p(id)}/files?folder=1`),
   /** a file of another project's media copied into this one's assets: its path here */

@@ -197,7 +197,7 @@ export function keyFileRules(homes, platform = process.platform) {
  */
 export function agentInstructions(command = null) {
   const which = command
-    ? `That path is this app's own \`openfilm\`: run every OpenFilm command by it, also where a skill says \`openfilm\`,
+    ? `That path is this app's own \`openfilm\`: run every CutFlow command by it, also where a skill says \`openfilm\`,
 as your shell may find another one first.`
     : 'The `openfilm` on your PATH is this app\'s own.';
   return `You are working inside OpenFilm, a desktop app where a person and agents work in one folder, with Studio open
@@ -442,7 +442,7 @@ export async function diagnoseAgent(id, { appVersion = '' } = {}) {
   const chosen = chosenPaths[id] ?? null;
   const hint = found ? null : chosen ? 'chosen-missing' : wsl ? 'wsl' : report.files.length ? 'unusable' : 'none';
   const lines = [
-    `OpenFilm ${appVersion}`.trim(),
+    `CutFlow ${appVersion}`.trim(),
     `Agent: ${spec.label} (${names.join(', ')})`,
     `System: ${process.platform} ${release()} ${arch()}`,
     `PATH from: ${lastPathSource() ?? 'unknown'}`,
@@ -992,7 +992,7 @@ export const CLIENT_CAPABILITIES = {
   _meta: { parameterizedModelPicker: true, jetbrains: { air: { version: 1, capabilities: ['recommendedValue'] } } },
 };
 
-const CLIENT_INFO = { name: 'openfilm-desktop', title: 'OpenFilm', version: '0.1.0' };
+const CLIENT_INFO = { name: 'openfilm-desktop', title: 'CutFlow', version: '0.1.0' };
 
 /** How long an agent may wait on its model with nothing coming before the turn is stopped. */
 const MODEL_STALL_MS = 5 * 60_000;
@@ -1052,7 +1052,7 @@ export function codexTooOld(agent, path, e, versionOf = codexVersion) {
   const version = versionOf(path);
   if (!version || !laterVersion(CODEX_TESTED, version)) return e;
   const why = e instanceof Error ? e.message : String(e);
-  return Object.assign(new Error(`Codex ${version} is older than OpenFilm needs (${CODEX_TESTED} or later): update Codex, then try again. ${why}`.trim()), { code: 'outdated' });
+  return Object.assign(new Error(`Codex ${version} is older than CutFlow needs (${CODEX_TESTED} or later): update Codex, then try again. ${why}`.trim()), { code: 'outdated' });
 }
 
 /**
@@ -1064,7 +1064,7 @@ export function antigravityTooOld(agent, path, e, versionOf = antigravityVersion
   const version = versionOf(path);
   if (!version || !laterVersion(ANTIGRAVITY_TESTED, version)) return e;
   const why = e instanceof Error ? e.message : String(e);
-  return Object.assign(new Error(`Google Antigravity ${version} is older than OpenFilm needs (${ANTIGRAVITY_TESTED} or later): update agy, then try again. ${why}`.trim()), { code: 'outdated' });
+  return Object.assign(new Error(`Google Antigravity ${version} is older than CutFlow needs (${ANTIGRAVITY_TESTED} or later): update agy, then try again. ${why}`.trim()), { code: 'outdated' });
 }
 
 /** ACP's internal error: what an agent's own failures come as. */
@@ -1295,7 +1295,7 @@ export class AgentSession {
     if (HARNESS_AGENTS.includes(opts.agent) && !opts.harness) throw Object.assign(new Error('Connect this agent in Settings → Agents first.'), { code: 'not-ready' });
     this.opts = opts;
     /* the app's own agent runs Pi (pi-agent.mjs), the person's their own program through its adapter */
-    this.spec = HARNESS_AGENTS.includes(opts.agent) ? { label: opts.agent === 'openfilm' ? 'OpenFilm' : 'Own key', env: () => ({}) } : AGENTS[opts.agent];
+    this.spec = HARNESS_AGENTS.includes(opts.agent) ? { label: opts.agent === 'openfilm' ? 'CutFlow' : 'Own key', env: () => ({}) } : AGENTS[opts.agent];
     this.sessionId = null;
     this.info = null;
     this.stderr = '';
