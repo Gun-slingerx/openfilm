@@ -50,7 +50,7 @@ export function App() {
 
   useEffect(() => {
     const conversationDocument = (event: Event) => {
-      const request = (event as CustomEvent<{ owner: string; conversation: string; isCurrent?: () => boolean; signal?: AbortSignal; result?: Promise<void> }>).detail;
+      const request = (event as CustomEvent<{ owner: string; conversation: string; timeline?: string; isCurrent?: () => boolean; signal?: AbortSignal; result?: Promise<void> }>).detail;
       request.result = (async () => {
         const isCurrent = request.isCurrent ?? (() => true);
         if (!isCurrent()) return;
@@ -60,7 +60,7 @@ export function App() {
           current, isCurrent,
           resolve: async () => {
             const { project } = await pluginApi('film').post<{ project: { id: string } }>(
-              `projects/${encodeURIComponent(current)}/conversation-document`, { conversation: request.conversation });
+              `projects/${encodeURIComponent(current)}/${request.timeline ? `timelines/${encodeURIComponent(request.timeline)}/open` : 'conversation-document'}`, { conversation: request.conversation });
             if (location.pathname !== `/projects/${current}`) throw new Error('编辑文档已切换，请重新选择对话');
             return project.id;
           },

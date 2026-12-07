@@ -96,6 +96,11 @@ import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
+import { namedTimelines, resolveNames, runRemaining, type TimelineChoice } from './lib/timeline-batch';
+type BatchRow = { timeline: string; target: Project; state: string; turnId: string };
+type TimelineBatch = { message: ChatMessage; rows: BatchRow[] };
+const activeBatches = new Set<string>();
+
 const NO_ITEMS: TranscriptItem[] = [];
 const EMPTY_STORE: LocalTranscriptStore = { get: () => NO_ITEMS, subscribe: () => () => {} };
 interface ChatMessage {
@@ -892,8 +897,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     id: string, instruction: string, promptDisplay: Turn['promptDisplay'] | null, attachments: Turn['attachments'] = [],
     /* a turn the agent started by itself (a background task of its own came back): in its own conversation, maybe not
        the one shown, by the agent of that session */
-    { conversation = sessionId, by = agent, origin, recovery, message, handoff = false }: {
-      conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; handoff?: boolean;
+    { conversation = sessionId, by = agent, origin, recovery, message, target, handoff = false }: {
+      conversation?: string; by?: LocalAgentId; origin?: 'background'; recovery?: ChatTurn; message?: ChatMessage; target?: Project; handoff?: boolean;
     } = {},
   ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean>; markSent: () => void } {
     const previous = origin ? [] : runningLocalTurns(projectKey).filter((entry) => entry.sessionId === conversation && entry.id !== id);
@@ -935,7 +940,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
       ...(promptDisplay ? { promptDisplay } : {}),
       ...(attachments?.length ? { attachments } : {}),
-      localAgent, document: origin && !shown ? (history.at(-1)?.turn as ChatTurn | undefined)?.document ?? project : project,
+      localAgent, document: target ?? (origin && !shown ? (history.at(-1)?.turn as ChatTurn | undefined)?.document ?? project : project),
       ...(origin ? { origin } : {}),
     } as Turn;
     if (shown) setTurns((list) => mergeAssetLists([started], list));
@@ -1134,25 +1139,25 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   ), [active, asset, projectKey, documentReady]);
   React.useEffect(() => { if (active) setUndoAsk(null); }, [active]);
 
-  function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files, recovery?: ChatTurn): Promise<void> {
+  function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files, recovery?: ChatTurn, target = recovery?.document ?? project): Promise<void> {
     const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
     const session = loadSessions(projectKey).find((s) => s.id === conversation);
     const agentSession = session?.agentSessions?.[by] ?? null;
     /* a fork's agent has no session of it yet: told what was said in it so far, as a session not taken up again is */
     const soFar = (text: string) => (session?.forkedFrom && !agentSession
       ? withConversationSoFar(loadLocalAgentTurns(projectKey, conversation).filter((x) => x.turn.id !== id), text) : text);
-    const skillNames = pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
-    const skillTexts = skillNames.length ? (app.skills?.texts(project.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
+    const skillNames = target.id !== project.id ? message.skills : pagesToSend(message.skills, session?.skillsGiven, by, agentSession);
+    const skillTexts = skillNames.length ? (app.skills?.texts(target.path, by, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
     if (skillNames.length) touchSession(conversation, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, by, agentSession, skillNames) }));
     /* what the person turned on or off since the conversation's last message: told with this one (lib/plugin-switches) */
-    const switched = (app.skills?.list(project.path, by).then((listing) => {
+    const switched = (app.skills?.list(target.path, by).then((listing) => {
       const { note, keep } = switchesNote(loadSessions(projectKey).find((s) => s.id === conversation)?.openfilmSkills, listing.openfilm);
       touchSession(conversation, () => ({ openfilmSkills: keep }));
       return note;
     }) ?? Promise.resolve('')).catch(() => '');
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
-    const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
+    const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: target.path, turnId: id }), skillTexts, keptNote(target.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
         text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
@@ -1160,10 +1165,50 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         said: kept.said,
       })));
     if (conversation === shownSession.current) thread.scrollToBottom({ smooth: true });
-    return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message }), prepared, message);
+    return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message, target }), prepared, message);
   }
 
-  function submitFollowUp(): void {
+  const batchKey = JSON.stringify(['timelineBatch', projectKey, sessionId]);
+  const [, refreshBatch] = React.useReducer(n => n + 1, 0);
+  const batch: TimelineBatch | null = JSON.parse(localStorage.getItem(batchKey) ?? 'null');
+  const [picker, setPicker] = React.useState<TimelineChoice[] | null>(null);
+  const [selected, setSelected] = React.useState<string[]>([]);
+  React.useEffect(() => { setSelected([]); setPicker(null); }, [sessionId]);
+  const timelinesUrl = '/api/plugins/film/projects/' + encodeURIComponent(project.id) + '/timelines';
+  async function readChoices(): Promise<TimelineChoice[]> {
+    const response = await fetch(timelinesUrl);
+    if (!response.ok) throw new Error('无法读取当前对话的时间线。');
+    const index = await response.json();
+    return index.timelines.filter((item: TimelineChoice) => !item.deleted && (!item.conversation || item.conversation === sessionId));
+  }
+  async function runBatch(plan: TimelineBatch) {
+    if (activeBatches.has(batchKey)) return;
+    activeBatches.add(batchKey);
+    const save = () => { localStorage.setItem(batchKey, JSON.stringify(plan)); refreshBatch(); };
+    try {
+      save();
+      await runRemaining(plan.rows, async row => {
+        const live = runningLocalTurns(projectKey).filter(e => e.sessionId === sessionId);
+        for (const e of live) {
+          if ((e.turn as ChatTurn).document?.id === row.target.id && e.id === row.turnId) {
+            row.state = '执行中'; save();
+          }
+          await waitForRunningLocalTurn(e.id);
+        }
+        const prior = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
+        if (prior?.turn.status === 'ready') return true;
+        if (prior) row.turnId = makeLocalAgentTurnId();
+        row.state = '执行中'; save();
+        const instruction = plan.message.instruction + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
+        await sendMessage({ ...plan.message, instruction, id: row.turnId }, plan.message.files, undefined, row.target);
+        const result = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
+        return result?.turn.status === 'ready';
+      }, save);
+    } catch (e) { setFollowUpError(String(e)); }
+    finally { activeBatches.delete(batchKey); refreshBatch(); }
+  }
+  const preparingBatch = React.useRef(false);
+  async function submitFollowUp(): Promise<void> {
     if (!documentReady || !latestDraft.current.trim() || !chatRestored || !navigator.onLine) return;
     const attached = attachmentsInText(composerFiles.files, followUpRefs);
     const blocker = attachmentBlocker(attached, t);
@@ -1191,6 +1236,31 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       skills: activatedSkillIds(followUpRefs),
       files: attached.map(({ file: _file, previewUrl: _preview, ...kept }) => kept),
     };
+    if (preparingBatch.current) return;
+    if (activeBatches.has(batchKey)) { setFollowUpError('当前批次正在执行，请等待完成后再发送。'); return; }
+    let plan: TimelineBatch | null = null;
+    const named = namedTimelines(instruction);
+    if (selected.length || (named.length > 1 && !/合成一条|合并|拼接|对比|比较|不要剪|别剪/.test(instruction) && /剪辑|剪|包装|字幕|转写|音效/.test(instruction))) {
+      preparingBatch.current = true;
+      try {
+        const choices = await readChoices();
+        const targets = selected.length ? selected.map(id => {
+          const item = choices.find(c => c.id === id);
+          if (!item) throw new Error('所选时间线已变更，请重新选择。');
+          return item;
+        }) : resolveNames(named, choices);
+        const rows = await Promise.all(targets.map(async item => {
+          const res = await fetch(timelinesUrl + '/' + encodeURIComponent(item.id) + '/document');
+          if (!res.ok) throw new Error('无法绑定「' + item.name + '」。');
+          const target = { ...(await res.json()).project, timelineName: item.name, conversationOwner: project.conversationOwner };
+          const live = runningLocalTurns(projectKey).find(e => e.sessionId === sessionId && (e.turn as ChatTurn).document?.id === target.id && (e.prompt === instruction || e.prompt.startsWith(instruction + '\n本批次')));
+          return { timeline: item.id, target, state: live ? '执行中' : '等待中', turnId: live?.id ?? makeLocalAgentTurnId() };
+        }));
+        if (shownSession.current !== sessionId) return;
+        plan = { message, rows };
+      } catch (e) { setFollowUpError(e instanceof Error ? e.message : String(e)); return; }
+      finally { preparingBatch.current = false; }
+    }
     setFollowUpError(null);
     if (assetsOverlay) app.setAssetsOpen(false);
     latestDraft.current = '';
@@ -1202,7 +1272,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
-    void sendMessage(message, files);
+    if (plan) { setPicker(null); setSelected([]); void runBatch(plan); }
+    else void sendMessage(message, files);
   }
 
   const allRunning = useRunningLocalTurns();
@@ -1641,6 +1712,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   </div>
                 ) : null}
                 <div className="flex flex-col gap-2" data-composer-cards="">
+                  <div className="text-xs text-[var(--text-muted)]">
+                    <button type="button" disabled={!documentReady} onClick={() => picker ? setPicker(null) : void readChoices().then(setPicker).catch(e => setFollowUpError(String(e)))}>@时间线{selected.length ? ' · ' + selected.length : ''}</button>
+                    {picker?.map(c => <label className="ml-2" key={c.id}><input type="checkbox" checked={selected.includes(c.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids,c.id] : ids.filter(id => id !== c.id))} /> {c.name}</label>)}
+                    {!selected.length && namedTimelines(followUp).length > 1 && <span className="ml-2">{namedTimelines(followUp).join(' → ')}</span>}
+                    {batch?.rows.map(row => <div key={row.turnId}><button type="button" className="hover:underline" onClick={() => {
+                      const detail: { owner: string; conversation: string; timeline: string; result?: Promise<void> } = { owner: projectKey, conversation: sessionId, timeline: row.timeline };
+                      window.dispatchEvent(new CustomEvent('openfilm:conversation-document', { detail }));
+                      void detail.result?.catch(e => setFollowUpError(String(e)));
+                    }}>{row.target.timelineName}</button> · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
+                    {batch?.rows.some(r => r.state !== '已完成') && !activeBatches.has(batchKey) && <button type="button" onClick={() => void runBatch(batch)}>继续未完成的时间线</button>}
+                  </div>
                   {active && asset?.document && <div className="truncate text-xs text-[var(--text-muted)]" data-running-target>
                     {editingLocation(asset.document, sessions.find(item => item.id === sessionId)?.title || t('project.untitledSession'))}
                   </div>}

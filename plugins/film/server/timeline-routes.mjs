@@ -41,6 +41,10 @@ export function timelineRoutes(studio, busy = () => null) {
       return conversationIndex(await updateTimeline(at, params.timeline, change), params.timeline);
     },
     'GET /projects/:project/timelines/:timeline/film': async ({ params }) => readTimeline(await root(params.project, params.timeline), params.timeline),
+    'GET /projects/:project/timelines/:timeline/document': async ({ params }) => {
+      const at = await root(params.project, params.timeline);
+      return { project: await openProject(await timelineRoot(at, params.timeline), { create: false }) };
+    },
     'POST /projects/:project/timelines/:timeline/open': async ({ params }) => {
       const owner = await scope(params.project);
       return { project: await openProject(await selectTimeline(owner.root, owner.id, params.timeline), { create: false }) };

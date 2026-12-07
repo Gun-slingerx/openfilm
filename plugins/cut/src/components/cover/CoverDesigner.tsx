@@ -46,7 +46,7 @@ import { propsOf, propValue, withPropValue } from '../../lib/component-props';
 import { layerTarget, pageClipOf } from '../../lib/stage-layers';
 import { nextOverrides, type OverrideGeometry } from '../../lib/film-overrides';
 import {
-  BUILT_IN, builtInItem, libraryBox, makeMedia, nameOf, pageUrl, project, TEXT_COMPONENT, type LibraryItem,
+  appHost, pickFolder, BUILT_IN, builtInItem, libraryBox, makeMedia, nameOf, pageUrl, project, TEXT_COMPONENT, type LibraryItem,
 } from 'openfilm/studio';
 
 /** A cover of the film, opened here: its folder and the project it is edited as. */
@@ -191,6 +191,17 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
     onClose();
   });
   const cancel = () => { if (finishingRef.current) return; if (dirty.current) setAsking(true); else discard(); };
+  const saveCover = () => finish(async () => {
+    if (!open) return;
+    const title = t('plugin.cut.covers.saveFolder');
+    const folder = appHost?.folders?.pick
+      ? await appHost.folders.pick({ title, button: t('plugin.cut.covers.saveImage') })
+      : await pickFolder(title);
+    if (!folder) return;
+    await editor.current?.settled();
+    const { files } = await coversApi.draw(projectId, [open.folder], 'png', { folder });
+    if (files[0]) toast.show(t('plugin.cut.covers.savedImage').replace('{path}', files[0]));
+  });
   const done = () => finish(async () => {
     if (!open) return;
     await editor.current?.settled();
@@ -238,7 +249,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
         ) : (
           <CoverMaking film={film} list={list} shape={COVER_SHAPES.find((s) => s.id === (making ?? filmShape.id))!} tab={tab} onTab={setTab} line={line} onLine={setLine} side={side} onSide={setSide} />
         )}
-        <CoverFooter busy={finishing} ready={open != null} onCancel={cancel} onDone={done} />
+        <CoverFooter busy={finishing} ready={open != null && !making} onSave={saveCover} onCancel={cancel} onDone={done} />
       </div>
       <ConfirmDialog open={asking} danger title={t('plugin.cut.covers.discardTitle')} confirmLabel={t('plugin.cut.covers.discardGo')} cancelLabel={t('plugin.cut.covers.keepEditing')}
         initialFocus="cancel" onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); discard(); }} />
