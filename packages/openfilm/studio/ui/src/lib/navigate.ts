@@ -3,9 +3,10 @@
  * plugin's included, goes somewhere by changing the address and saying so (`popstate`, which the app listens for).
  * In an app with tabs (lib/host.ts `tabs`) a project is a tab of the app's, and the app is told instead.
  */
+import { flushSync } from 'react-dom';
 import { studioHost } from './host.ts';
 import { api } from '../api';
-import { clearPreparedDocument, prepareDocument, presentDocument } from './document-switch';
+import { prepareDocument } from './document-switch';
 
 /**
  * `to` with this page's key in its address (the server puts it there): the address bar is what a person copies, and
@@ -38,22 +39,20 @@ export async function openDocument(projectId: string, isCurrent: () => boolean =
   while (documentSwitch) await documentSwitch.catch(() => {});
   const work = async () => {
     if (!isCurrent()) return;
-    const signal = AbortSignal.timeout(8000);
+    const timeout = AbortSignal.timeout(8000);
+    const signal = superseded ? AbortSignal.any([timeout, superseded]) : timeout;
     const [read, files] = await Promise.all([api.read(projectId, signal), api.files(projectId, signal)]);
     if (!isCurrent()) return;
+    if (studioHost?.tabs) {
+      if (!studioHost.tabs.document) throw new Error('Restart the updated desktop app to switch timelines.');
+      const result = await studioHost.tabs.document(projectId);
+      if (!result.ok) throw new Error('Could not switch the timeline.');
+    }
+    // Once the native tab changes identity, the route must follow even if a later click is queued.
     prepareDocument(projectId, read, files);
-    try {
-      if (studioHost?.tabs) {
-        if (!studioHost.tabs.document) throw new Error('Restart the updated desktop app to switch timelines.');
-        const result = await studioHost.tabs.document(projectId);
-        if (!result.ok) throw new Error('Could not switch the timeline.');
-      }
-      const workspace = history.state?.workspace ?? /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? projectId;
-      await presentDocument(projectId, () => {
-        history.replaceState({ workspace }, '', keepKey(`/projects/${encodeURIComponent(projectId)}`));
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }, superseded);
-    } finally { clearPreparedDocument(projectId); }
+    const workspace = history.state?.workspace ?? /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? projectId;
+    history.replaceState({ workspace }, '', keepKey(`/projects/${encodeURIComponent(projectId)}`));
+    flushSync(() => window.dispatchEvent(new PopStateEvent('popstate')));
   };
   documentSwitch = work();
   try { await documentSwitch; } finally { documentSwitch = null; }

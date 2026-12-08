@@ -277,34 +277,38 @@ export function mediaDocument(outer, root) {
   return folder === 'timelines' && timelineIdPattern.test(id) ? join(outer, folder, id) : outer;
 }
 
-/** Paths on disk already record which timeline received an import or a job's output.
- * The timeline index groups these paths by conversation, including deleted timelines
- * whose media are still used by their siblings. @param {string} root
- * @param {{ wholeProject?: boolean }} [options] */
-export async function listFiles(root, { wholeProject = false } = {}) {
-  root = resolve(root);
+/** Documents contributing assets to this pool, including imports kept in a retired timeline.
+ * @param {string} root @param {boolean} wholeProject */
+async function mediaDocuments(root, wholeProject = false) {
   const outer = outerProject(root);
-  const doc = mediaDocument(outer, root);
-  if (root !== doc) return localFiles(root);
-  const active = doc === outer ? 'main' : basename(doc);
-  /** @type {{id: string, conversation?: string}[]} */
+  const own = [{ folder: root, name: basename(root), deleted: false }];
+  if (mediaDocument(outer, root) !== root) return own;
+  const active = outer === root ? 'main' : basename(root);
+  /** @type {{id:string, name:string, conversation?:string, deleted?:boolean}[]} */
   let timelines;
   try {
     const index = JSON.parse(await readFile(join(outer, '.openfilm', 'timelines.json'), 'utf8'));
     if (index.version !== 1 || !Array.isArray(index.timelines)) throw new FileError('Invalid timeline index', 409);
     timelines = index.timelines;
   } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
-    return localFiles(root);
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return own;
+    throw error;
   }
-  const owner = timelines.find(item => item.id === active);
+  const current = timelines.find(t => t.id === active);
+  if (!current) return own;
+  return timelines.filter(t => (wholeProject || t.conversation === current.conversation)
+    && (t.id === 'main' || timelineIdPattern.test(t.id))).map(t => ({
+      folder: t.id === 'main' ? outer : join(outer, 'timelines', t.id), name: t.name, deleted: Boolean(t.deleted),
+    }));
+}
+
+/** @param {string} root @param {{wholeProject?:boolean}} [options] */
+export async function listFiles(root, { wholeProject = false } = {}) {
+  root = resolve(root);
   const listing = await localFiles(root);
-  if (!owner) return listing;
-  for (const timeline of timelines) {
-    if (timeline.id === active || (!wholeProject && timeline.conversation !== owner.conversation)) continue;
-    if (timeline.id !== 'main' && !timelineIdPattern.test(timeline.id)) continue;
-    const sibling = timeline.id === 'main' ? outer : join(outer, 'timelines', timeline.id);
-    if (sibling !== outer && !(await lstat(sibling).catch(() => null))?.isDirectory()) continue;
+  const documents = await mediaDocuments(root, wholeProject);
+  for (const { folder: sibling } of documents) {
+    if (sibling === root || !(await lstat(sibling).catch(() => null))?.isDirectory()) continue;
     const other = await localFiles(sibling);
     const named = (/** @type {string} */ path) => posix(relative(root, join(sibling, path)));
     listing.files.push(...other.files.map(f => ({ ...f, path: named(f.path) })));
@@ -313,7 +317,10 @@ export async function listFiles(root, { wholeProject = false } = {}) {
     listing.made.push(...other.made.map(named));
     for (const [path, link] of Object.entries(other.links)) listing.links[named(path)] = link;
   }
-  return listing;
+  // Browsing belongs to the shared pool, while file operations remain document-relative.
+  return { ...listing, mediaScope: documents[0]?.folder ?? root,
+    mediaRoot: posix(relative(root, join(documents[0]?.folder ?? root, 'assets'))),
+    mediaBase: posix(relative(outerProject(root), root)) };
 }
 
 /** The file that marks a folder a person made: it keeps an empty folder in the listing and in history. */
@@ -620,6 +627,50 @@ export async function freezeFrame(root, rel, ms) {
   await ffmpeg(['-ss', String(ms / 1000), '-i', abs, '-frames:v', '1', '-an', '-update', '1', own], { timeoutMs: 60_000, what: 'taking the frame' }).done;
   if (!existsSync(own)) throw new FileError(`${basename(rel)} has no frame at ${Math.round(ms) / 1000} s`, 422);
   return posix(relative(root, out));
+}
+
+/** Remove only a media link owned by this conversation, after checking its live timelines.
+ * @param {string} root @param {string} rel */
+export async function removeProjectMediaLink(root, rel) {
+  root = resolve(root);
+  const outer = outerProject(root);
+  const abs = resolve(root, rel);
+  const docs = await mediaDocuments(root);
+  const owner = docs.find(d => abs.startsWith(join(d.folder, ASSETS) + sep));
+  if (!owner || isAbsolute(rel) || !onDiskInside(outer, owner.folder)) throw new FileError('素材不属于当前对话。', 403);
+  const local = posix(relative(owner.folder, abs));
+  const parent = inside(owner.folder, posix(dirname(local)));
+  if (relative(realpathSync.native(outer), realpathSync.native(parent)) !== relative(outer, parent)) {
+    throw new FileError('请移除文件夹链接，保留链接目录中的文件。', 403);
+  }
+  const used = [];
+  for (const doc of docs) {
+    if (doc.deleted) continue;
+    const page = join(doc.folder, 'film.html');
+    if (!onDiskInside(outer, page)) throw new FileError('无法核对时间线的素材引用。', 409);
+    let html;
+    try { html = await readFile(page, 'utf8'); }
+    catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') continue; throw error; }
+    const dir = posix(relative(outer, doc.folder));
+    let hit = false;
+    rewriteLinks(html, 'html', dir, dir, path => {
+      const unescaped = path.replace(/&amp;/g, '&');
+      let decoded = unescaped;
+      try { decoded = decodeURIComponent(unescaped); } catch { /* literal percent in a file name */ }
+      if ([decoded, unescaped].some(p => resolve(outer, p) === abs || resolve(outer, p).startsWith(abs + sep))) hit = true;
+      return path;
+    });
+    if (hit) used.push(doc.name);
+  }
+  if (used.length) throw new FileError(`「${basename(abs)}」仍在 ${used.join('、')} 中使用。请先移除对应片段。`, 409);
+  if (referenceEntry(owner.folder, local)) {
+    changeMediaReferences(owner.folder, entries => entries.filter(entry => entry.name !== local));
+  } else {
+    const entry = entryInside(owner.folder, local);
+    if (!lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) throw new FileError('素材链接已变更，请刷新后重试。', 409);
+    await unlink(entry);
+  }
+  return owner.folder;
 }
 
 /**

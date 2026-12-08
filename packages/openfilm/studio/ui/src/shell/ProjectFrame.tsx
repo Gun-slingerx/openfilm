@@ -1,3 +1,4 @@
+import { poolPath, rebasePoolPath } from '../lib/media-pool-identity';
 /**
  * The project's frame: what Studio's shell holds of a project for whichever workbench is shown in it, and tells it
  * through shell/frame. Its files as the folder lists them, with what is known of each (its media facts, its proxy, how
@@ -53,12 +54,18 @@ export function useProjectFrame(projectId: string) {
   /* ── the project and its files, as the folder has them (shell/project-read) ── */
   const read = useProjectRead(projectId);
   const { loaded, setLoaded, filesTick, rawListing, setRawListing } = read;
+  const poolScope = rawListing?.mediaScope ?? projectId;
+  const poolBase = rawListing?.mediaBase ?? '';
+  const mediaBase = loaded?.outer?.kind === 'timeline' ? poolBase : '';
+  const mediaOwner = loaded?.outer?.kind === 'timeline' ? loaded.outer.id : projectId;
+  // Bounded, versioned in-memory probes; sibling documents reuse the same pending/result promise.
+  const probeCache = React.useRef(new Map<string, Promise<any>>());
   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
 
   /* media facts (length, size, sound) of the project's videos, stills and sounds and its web pages, probed once each: a
      page without a duration has no end, and is dropped on the timeline with a length of its own; a picture's size
      gives its clip a box in its own shape */
-  const activeDocument = React.useRef(projectId);
+  const activeDocument = React.useRef({ projectId, poolScope, poolBase });
   const documentScope = React.useMemo(() => ({}), [projectId]);
   const activeScope = React.useRef(documentScope);
   activeScope.current = documentScope;
@@ -74,8 +81,15 @@ export function useProjectFrame(projectId: string) {
       const key = `${path}@${version}`;
       if (probed.current.has(key)) continue;
       probed.current.add(key);
-      void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
-        .then((r) => (r.ok ? r.json() : null))
+      const url = `/api/projects/${encodeURIComponent(mediaOwner)}/media?what=probe&path=${encodeURIComponent(poolPath(mediaBase, path))}&v=${version}`;
+      let request = page ? undefined : probeCache.current.get(url);
+      if (!request) {
+        request = mediaFetch(url, undefined, 'background').then(r => r.ok ? r.json() : null);
+        if (!page) probeCache.current.set(url, request);
+        if (probeCache.current.size > 512) probeCache.current.delete(probeCache.current.keys().next().value!);
+        void request.then(value => { if (!value) probeCache.current.delete(url); }, () => probeCache.current.delete(url));
+      }
+      void request
         .then((probe) => {
           if (!probe || activeScope.current !== documentScope) return;
           const facts = {
@@ -86,7 +100,7 @@ export function useProjectFrame(projectId: string) {
           factsIn.set(path, facts);
         }, () => {});
     }
-  }, [rawListing, filesTick, projectId, factsIn, documentScope]);
+  }, [rawListing, filesTick, projectId, factsIn, documentScope, mediaOwner, mediaBase]);
   React.useEffect(() => { probeMedia([]); }, [probeMedia]);
 
   /*
@@ -105,17 +119,18 @@ export function useProjectFrame(projectId: string) {
     askProxies.current?.();
   }, [unplayed]);
   const folder = loaded?.folder ?? '';
+  const mediaFolder = loaded?.mediaFolder ?? folder;
   const mediaSources = React.useMemo<MediaSources>(() => {
-    const media = (what: string, path: string, mtime: number | string) => `/api/projects/${encodeURIComponent(projectId)}/media?what=${what}&path=${encodeURIComponent(path)}&v=${mtime}`;
+    const media = (what: string, path: string, mtime: number | string) => `/api/projects/${encodeURIComponent(mediaOwner)}/media?what=${what}&path=${encodeURIComponent(poolPath(mediaBase, path))}&v=${mtime}`;
     return {
-      file: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}?of-original=1&v=${Math.round(f.mtimeMs)}`,
+      file: (f) => `${mediaFolder ? new URL(poolPath(mediaBase, f.path).split('/').map(encodeURIComponent).join('/'), mediaFolder).href : f.path}?of-original=1&v=${Math.round(f.mtimeMs)}`,
       videoCopy: (f) => `/api/projects/${encodeURIComponent(projectId)}/playback?path=${encodeURIComponent(f.path)}&v=${Math.round(f.mtimeMs)}`,
       poster: (f) => (f.kind === 'video' ? media('poster', f.path, Math.round(f.mtimeMs)) : undefined),
       wave: (f) => media('wave', f.path, Math.round(f.mtimeMs)),
       pagePoster: (f) => media('poster', f.path, `${Math.round(f.mtimeMs)}.${filesTick}`),
       pageSurface: (f) => `${folder}${f.path.split('/').map(encodeURIComponent).join('/')}`,
     };
-  }, [projectId, folder, filesTick]);
+  }, [projectId, folder, filesTick, mediaOwner, mediaBase, mediaFolder]);
   const [prefsTick, setPrefsTick] = React.useState(0);
   React.useEffect(() => {
     const changed = () => setPrefsTick((n) => n + 1);
@@ -170,7 +185,7 @@ export function useProjectFrame(projectId: string) {
     return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
   }, [rawListing, projectId, prefsTick]);
   const listing = React.useMemo<MediaListing | null>(
-    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made) : null),
+    () => (rawListing ? mediaListingOf(rawListing, (path) => ({ ...facts.get(path), ...(proxies[path] ? { proxy: proxies[path] } : {}) }), (rawListing as { made?: string[] }).made, rawListing.mediaRoot ?? 'assets') : null),
     [rawListing, facts, proxies],
   );
   React.useEffect(() => { if (listing) warmProjectMedia(projectId, listing, mediaSources); }, [projectId, listing, mediaSources]);
@@ -220,10 +235,16 @@ export function useProjectFrame(projectId: string) {
   /* media that cannot be found (studio/server/media-reconnect.mjs): the workbench asks for it, as it knows the
      clips whose file is gone (ProjectView), and the person points at the folder it is in now (findMissing below) */
   const [missingMedia, setMissingMedia] = React.useState<MissingMedia[]>([]);
-  if (activeDocument.current !== projectId) {
-    activeDocument.current = projectId;
-    setFacts(new Map()); setProxies({}); setMediaMade({}); setMissingMedia([]);
-  }
+  if (activeDocument.current.projectId !== projectId) {
+    const previous = activeDocument.current;
+    const samePool = previous.poolScope === poolScope;
+    const rebase = (path: string) => rebasePoolPath(path, previous.poolBase, poolBase);
+    activeDocument.current = { projectId, poolScope, poolBase };
+    setFacts(samePool ? new Map([...facts].map(([path, value]) => [rebase(path), value])) : new Map());
+    setProxies(samePool ? Object.fromEntries(Object.entries(proxies).map(([path, value]) => [rebase(path), value])) : {});
+    setMediaMade(samePool ? Object.fromEntries(Object.entries(mediaMade).map(([path, value]) => [rebase(path), value])) : {});
+    setMissingMedia([]);
+  } else activeDocument.current = { projectId, poolScope, poolBase };
   /* how the project's media was made (studio/server/media-made.mjs), by path: read with the files, and again when a
      run of `get` has put what it landed on record. The media pane searches the words and shows versions as one; the
      inspector says it all, and asks for the same once more (`mediaMade`, read above with the files) */
@@ -302,7 +323,11 @@ export function useProjectFrame(projectId: string) {
     const body = await res.json().catch(() => ({})) as { unseen?: { file: string; unseen: string[] }[] };
     return res.ok ? body.unseen ?? [] : [];
   }, [projectApi]);
-  const onDelete = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' })), [projectApi]);
+  const onDelete = React.useCallback(async (path: string, link = false) => {
+    const response = await fetch(`${projectApi}/files?path=${encodeURIComponent(path)}${link ? '&link=1' : ''}`, { method: 'DELETE' });
+    if (link && !response.ok) throw new Error((await response.json()).error);
+    return mediaResult(response);
+  }, [projectApi]);
   const onExtractAudio = React.useCallback(async (path: string) => mediaResult(await fetch(`${projectApi}/files/audio`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }),
   })), [projectApi]);

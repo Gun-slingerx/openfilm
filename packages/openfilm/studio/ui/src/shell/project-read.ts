@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { api, ApiError, projectEvents, type Listing, type ProjectRead } from '@/api';
 import { leaveProject } from '@/lib/navigate';
-import { preparedDocument } from '@/lib/document-switch';
+import { clearPreparedDocument, preparedDocument } from '@/lib/document-switch';
 
 type ReadState = { of: string; loaded: ProjectRead | null; firstRead: ProjectRead | null; failure: string | null; rawListing: Listing | null; filesTick: number };
 function initial(id: string): ReadState {
@@ -13,7 +13,7 @@ function initial(id: string): ReadState {
 export function useProjectRead(projectId: string) {
   const [stored, setStored] = React.useState(() => initial(projectId));
   const state = stored.of === projectId ? stored : initial(projectId);
-  const scope = React.useMemo(() => ({ id: projectId }), [projectId]);
+  const scope = React.useMemo(() => ({ id: projectId, prepared: Boolean(preparedDocument(projectId)) }), [projectId]);
   const currentScope = React.useRef(scope);
   currentScope.current = scope;
   const filmReads = React.useRef(0);
@@ -35,7 +35,9 @@ export function useProjectRead(projectId: string) {
     let live = true;
     const first = filmReads.current;
     // The handoff already fetched film and files before changing native/route identity.
-    if (!preparedDocument(projectId)) {
+    if (scope.prepared) {
+      clearPreparedDocument(projectId);
+    } else {
       api.read(projectId, AbortSignal.timeout(8000)).then((loaded) => {
         if (live && first === filmReads.current) change((s) => ({ ...s, loaded, firstRead: loaded }));
       }, (error: Error) => {

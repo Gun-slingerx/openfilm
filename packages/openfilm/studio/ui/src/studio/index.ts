@@ -484,5 +484,3 @@ export type { VersionPreview } from '@/lib/project-history';
 export const historyPreview = (id: string, commit: string) => historyApi.preview(id, commit);
 export type { ProjectRead, SavedGroupClip, Project as ProjectRecord } from '@/api';
 export type { Language } from '@/i18n';
-
-export { documentShown } from '../lib/document-switch';

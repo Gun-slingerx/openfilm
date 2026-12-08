@@ -959,12 +959,12 @@ async function start() {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return fn(tabOf(event.sender), opts ?? {});
   });
-  const navigationProject = async projectId => {
-    const { projects } = await studioApi(ALL_PROJECTS);
+  const projectInCatalog = (projects, projectId) => {
     const project = projects.find(p => p.id === projectId);
     if (!project || projectGone(projects, projectId)) throw new Error('Project is unavailable.');
     return project;
   };
+  const navigationProject = async projectId => projectInCatalog((await studioApi(ALL_PROJECTS)).projects, projectId);
   /* each open project's conversations as its page's chat has them (an agent working in one, one waiting on the person,
      one unread), fresher than the record on disk: the other tabs' sidebars read it, told each time it changes. A page
      gone takes its own with it */
@@ -1076,13 +1076,13 @@ async function start() {
   tabHandle('desktop:tabs:document', async (self, { projectId }) => {
     const tab = tabs?.get(self);
     if (!tab || typeof projectId !== 'string') throw new Error('No editor document');
-    const before = await navigationProject(tab.projectId);
-    const after = await navigationProject(projectId);
+    const { projects } = await studioApi(ALL_PROJECTS);
+    const before = projectInCatalog(projects, tab.projectId);
+    const after = projectInCatalog(projects, projectId);
     const owner = (path) => path.replace(/[\\/]timelines[\\/]tl-[a-f0-9]{32}$/, '');
     if (owner(before.path) !== owner(after.path)) throw new Error('Timeline belongs to another project');
     await studioApi(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/timelines`);
-    const catalog = await studioApi(ALL_PROJECTS);
-    const parent = catalog.projects.find(p => p.path === owner(after.path));
+    const parent = projects.find(p => p.path === owner(after.path));
     if (!tabs.document(self, projectId, parent?.id)) throw new Error('Timeline is already open in another tab');
     tellTabs();
     return { ok: true };
@@ -1487,7 +1487,7 @@ let quitAsked = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {
     event.preventDefault();
-    void studioBusy().catch(() => false).then(async (busy) => {
+    void Promise.resolve(localAgents?.isBusy() || studioBusy()).catch(() => true).then(async (busy) => {
       if (busy) {
         const language = appLanguage(state.language, app.getPreferredSystemLanguages());
         const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;

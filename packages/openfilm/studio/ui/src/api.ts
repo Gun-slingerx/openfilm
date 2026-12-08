@@ -23,9 +23,9 @@ export type Project = { id: string; path: string; name: string; openedAt: number
  * what the plugins on add as they open it (their `opened` hooks: the film library's film as it reads now, its
  * revision, whether film.html is missing), by their names.
  */
-export type ProjectRead = { project: Project; folder: string; outer?: { id: string; name: string; folder: string; kind?: string }; [added: string]: unknown };
+export type ProjectRead = { project: Project; folder: string; mediaFolder?: string; outer?: { id: string; name: string; folder: string; kind?: string }; [added: string]: unknown };
 export type MediaFile = { path: string; kind: 'video' | 'image' | 'audio' | 'page' | 'other'; size: number; mtime: number; added?: number };
-export type Listing = { files: MediaFile[]; folders: string[]; pages: { path: string; size: number; mtime: number; part?: boolean }[]; links?: Record<string, { to: string; missing?: boolean }> };
+export type Listing = { mediaScope?: string; mediaRoot?: string; mediaBase?: string; files: MediaFile[]; folders: string[]; pages: { path: string; size: number; mtime: number; part?: boolean }[]; links?: Record<string, { to: string; missing?: boolean }> };
 /** Media a project is missing (studio/server/media-reconnect.mjs): a link that leads nowhere (`linked`), or a file its clips name that is gone; `was`: where it was. */
 /** What the listed projects take on disk, the biggest first, in bytes: `clearable` is the cache that is made again when needed. */
 /** What OpenFilm takes on disk (studio/server/storage.mjs): each project by kind (`linked`: a folder elsewhere, opened in

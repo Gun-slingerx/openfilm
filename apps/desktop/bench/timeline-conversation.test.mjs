@@ -65,6 +65,7 @@ try {
    if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
    await page.locator(`[data-navigation-session="${id}"]`).first().click();
    await page.locator(`[data-conversation-title="${id}"]`).waitFor();
+   await page.locator('[data-location-timeline]').waitFor();
  };
  const preview = async () => new URL(await page.locator('iframe[title="film"]:not([data-loading])').first().getAttribute('src'),page.url()).pathname;
  const addMedia = async (id, name) => {
@@ -148,6 +149,7 @@ try {
  assert.equal(JSON.parse(readFileSync(join(film,'.openfilm/document-view.json'),'utf8')).timeMs,1500);
  await chooseChat('speech-chat');
  await page.locator('[data-block-id]').first().waitFor();
+ await page.locator('iframe[title="film"]:not([data-loading])').first().waitFor();
  const restored = page.frames().find(frame=>frame.url().includes('/film.html') && !frame.url().includes('film-host=0'));
  assert.ok(restored);
  await restored.waitForFunction(()=>[...document.images].some(img=>img.complete && img.naturalWidth===320));
@@ -156,6 +158,7 @@ try {
  await page.locator('[data-navigation-project]').first().hover();
  await page.locator('[data-project-new-chat]').first().click();
  await page.waitForFunction(()=>{const id=document.querySelector('[data-conversation-title]')?.dataset.conversationTitle;return id && !['speech-chat','second-chat'].includes(id);});
+ await page.locator('[data-location-timeline]').waitFor();
  const fresh=await page.locator('[data-conversation-title]').getAttribute('data-conversation-title');
  const freshUrl=new URL(page.url()).pathname;
  assert.equal(await page.locator('[data-block-id]').count(),0);

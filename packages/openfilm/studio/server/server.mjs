@@ -25,7 +25,7 @@ import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
-import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, mediaDocument, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
+import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, mediaDocument, makeFolder, moveCheck, moveFile, readable, relink, removeProjectMediaLink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
@@ -473,6 +473,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        while an export runs or media is made — it would be lost). `pages`: how many were open, to come back */
     if (parts[0] === 'quit' && parts.length === 1 && req.method === 'POST') {
       const { whenIdle = false } = /** @type {{ whenIdle?: boolean }} */ ((await readJson(req).catch(() => null)) ?? {});
+      // Agent folders include child timelines omitted from the ordinary project list.
+      if (whenIdle && working().length) return json(res, 409, { error: 'an agent is working', code: 'agent-busy' });
       const busy = whenIdle ? await busyInPlugins() : null;
       if (busy) return json(res, 409, { error: busy.error });
       if (whenIdle && making) return json(res, 409, { error: 'media is being made' });
@@ -1628,7 +1630,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* what its plugins add as it opens (plugin-hooks.mjs): the film library's film as it reads now */
         const added = await openedByPlugins(project.path, { folder });
         requireProject();
-        return conditionalJson(req, res, { project, folder, ...added });
+        return conditionalJson(req, res, { project, folder, ...added,
+          mediaFolder: added.outer?.kind === 'timeline' ? pages.folderUrl({ id: added.outer.id, path: outerProject(project.path) }) : folder });
       }
       if (req.method === 'PATCH') {
         const { name } = /** @type {{ name?: string }} */ (await readJson(req));
@@ -1906,7 +1909,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, await notifyReferences(() => moveFile(project.path, String(from ?? ''), String(to ?? ''))));
       }
       if (req.method === 'DELETE') {
-        await notifyReferences(() => trashFile(project.path, at));
+        if (url.searchParams.get('link') === '1') {
+          const owner = await removeProjectMediaLink(project.path, at);
+          watchers.emit(project.path, { type: 'files' });
+          if (owner !== project.path) watchers.emit(owner, { type: 'files' });
+        } else await notifyReferences(() => trashFile(project.path, at));
         return json(res, 200, {});
       }
     }
@@ -2319,6 +2326,9 @@ function filesFrom(listing, folder) {
   const named = (/** @type {string} */ path) => (own(path) ? path.slice(folder.length + 1) : posix.normalize(`${up}/${path}`));
   return {
     ...listing,
+    mediaScope: `${listing.mediaScope}/${folder}`,
+    mediaRoot: named(listing.mediaRoot),
+    mediaBase: posix.join(listing.mediaBase, folder),
     files: listing.files.filter((f) => keep(f.path)).map((f) => ({ ...f, path: named(f.path) })),
     pages: listing.pages.filter((p) => keep(p.path)).map((p) => ({ ...p, path: named(p.path) })),
     folders: listing.folders.filter(keep).map(named),

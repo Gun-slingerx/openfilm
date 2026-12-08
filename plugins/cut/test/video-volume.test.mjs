@@ -193,6 +193,22 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await until(async () => (await clips()).length > count, 'native media drag inserts another clip');
     await original('native media drag');
 
+    const mediaTiles = page.locator('[data-media-path^="assets/IMG_"]');
+    const paths = await mediaTiles.evaluateAll(nodes => nodes.map(node => node.dataset.mediaPath));
+    assert.equal(paths.length, 2);
+    await mediaTiles.first().click();
+    await mediaTiles.last().click({ modifiers: [mod] });
+    assert.equal(await page.locator('[data-media-path][data-selected]').count(), 2);
+    const prior = await clips();
+    const destination = await landing();
+    const bounds = await timeline.boundingBox();
+    await mediaTiles.last().dragTo(timeline, { targetPosition: { x: destination.x - bounds.x, y: destination.y - bounds.y } });
+    await until(async () => (await clips()).length === prior.length + 2, 'dragging a selected video inserts the entire selection');
+    const added = (await clips()).filter(c => !prior.some(old => old.id === c.id));
+    assert.deepEqual(added.map(c => c.src), paths);
+    await page.keyboard.press(`${mod}+z`);
+    await until(async () => JSON.stringify(await clips()) === JSON.stringify(prior), 'one undo restores the timeline before the batch drop');
+
     await videos.first().click({ position: { x: 20, y: 10 } });
     await page.keyboard.press(`${mod}+a`);
     const groupBefore = await readFile(path, 'utf8');

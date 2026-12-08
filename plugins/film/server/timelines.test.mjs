@@ -9,7 +9,7 @@ import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { conversationTimeline, conversationIndex, selectTimeline, createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
 import { previewKey } from './preview-cache.mjs';
-import { listFiles } from 'openfilm/kernel/server/files';
+import { listFiles, removeProjectMediaLink } from 'openfilm/kernel/server/files';
 import { bringClip } from './saved-clips.mjs';
 
 async function project(t, film = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.mp4', time: [0, 2] }] }] }) {
@@ -35,6 +35,7 @@ test('conversations own independent editable documents and remember their curren
   const index = await readTimelines(root);
   assert.deepEqual(conversationIndex(index, old).timelines.map(t => t.id), ['main', old]);
   assert.deepEqual(conversationIndex(index, b).timelines.map(t => t.id), [b]);
+  assert.notEqual((await listFiles(await timelineRoot(root, b))).mediaScope, (await listFiles(root)).mediaScope, 'separate conversations do not share browsing state');
   const second = await readTimeline(root, b);
   assert.equal(second.value.tracks.flatMap(t => t.clips).length, 0);
   await editTimeline(root, b, second.rev, [{op: 'insert', clip: {id: 'second-only', src: '../../assets/b.mp4'}}]);
@@ -120,6 +121,10 @@ test('shared media are listed and pasted by reference, including media imported 
   const child = await timelineRoot(root, created.id);
   await mkdir(join(child, 'assets'));
   await writeFile(join(child, 'assets/b.mp4'), 'another source');
+  const parentListing = await listFiles(root), childListing = await listFiles(child);
+  assert.equal(childListing.mediaScope, parentListing.mediaScope, 'same conversation has stable browsing scope');
+  assert.equal(childListing.mediaRoot, '../../assets');
+  assert.equal(childListing.mediaBase, `timelines/${created.id}`);
   assert.ok((await listFiles(child)).files.some((f) => f.path === '../../assets/a.mp4'));
   assert.ok((await listFiles(root)).files.some((f) => f.path === `timelines/${created.id}/assets/b.mp4`));
   const pasted = await bringClip(child, root, { src: 'assets/a.mp4' }, 'Main');
@@ -196,4 +201,23 @@ test('project bundles retain timeline settings and recovery index but exclude de
   assert.ok(files.includes('.openfilm/timelines.json'));
   assert.ok(files.includes(`timelines/${id}/.openfilm/settings.json`));
   assert.ok(!files.some((name) => name.includes('/cache/')));
+});
+
+test('shared links are removed by entry, and timeline use or another conversation prevents removal', async t => {
+  const root = await project(t);
+  const source = join(root, 'source.mp4');
+  await mkdir(join(root, 'assets'));
+  await writeFile(source, 'original');
+  await symlink(source, join(root, 'assets/a.mp4'));
+  await symlink(source, join(root, 'assets/alias.mp4'));
+  const { created } = await createTimeline(root, { revision: 0, name: '当前剪辑' });
+  await conversationTimeline(root, created.id, 'first');
+  const current = await timelineRoot(root, created.id);
+  const other = await timelineRoot(root, await conversationTimeline(root, created.id, 'second'));
+  await assert.rejects(removeProjectMediaLink(other, '../../assets/alias.mp4'), /不属于当前对话/);
+  await assert.rejects(removeProjectMediaLink(current, '../../assets/a.mp4'), /时间线 01/);
+  await removeProjectMediaLink(current, '../../assets/alias.mp4');
+  assert.equal(await readFile(source, 'utf8'), 'original');
+  assert.equal(await readFile(join(root, 'assets/a.mp4'), 'utf8'), 'original');
+  assert.ok(!(await listFiles(current)).files.some(f => f.path.endsWith('/alias.mp4')));
 });

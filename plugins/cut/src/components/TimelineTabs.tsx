@@ -1,9 +1,11 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { nextTimelineName } from '../lib/timeline-name';
+import { timelineConversationBusy } from '../lib/timeline-delete-guard';
 import { pluginApi } from 'openfilm/studio/base';
 import { appHost, openDocument } from 'openfilm/studio';
 
-type Entry = { id: string; name: string; deleted?: boolean };
+type Entry = { id: string; name: string; deleted?: boolean; conversation?: string };
 type Index = { revision: number; timelines: Entry[]; active: string; owner: string };
 const hiddenKey = (owner: string) => `openfilm.timeline-tabs.${owner}`;
 function hiddenTabs(owner: string): string[] {
@@ -64,7 +66,7 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     if (!index) return;
     const others = index.timelines.filter(x => !x.deleted && x.id !== entry.id);
     if (!others.length) throw new Error('至少保留一条时间线');
-    if (appHost?.conversations?.get()?.sessions.some(s => s.state === 'running' || s.state === 'waiting')) throw new Error('请先停止当前制作任务，再删除时间线');
+    if (timelineConversationBusy(entry, appHost?.conversations?.get())) throw new Error('该时间线所属对话仍有制作任务运行或等待，请先停止该对话的任务，再删除时间线');
     if (!window.confirm(`删除“${entry.name}”？可在时间线管理中恢复；共享素材与对话会保留。`)) return;
     let target = projectId;
     if (entry.id === index.active) {
@@ -104,7 +106,7 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     await beforeLeave();
     const value = await api().post<Index & { created: Entry }>(path(projectId), {
       revision: index.revision,
-      name: from ? `${name} 副本`.slice(0, 80) : `时间线 ${String(index.timelines.length + 1).padStart(2, '0')}`,
+      name: from ? `${name} 副本`.slice(0, 80) : nextTimelineName(index.timelines),
       ...(from ? { from } : {}),
     });
     setIndex({ ...value, active: index.active });

@@ -317,6 +317,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     <MediaPool
       key={mediaScope + (category ?? '')}
       projectId={projectId}
+      stateKey={frame.rawListing?.mediaScope ?? projectId}
+      pathBase={frame.rawListing?.mediaBase ?? ''}
       listing={only(kinds, scopedListing)}
       sources={mediaSources}
       usedSrcs={library?.usedSrcs}

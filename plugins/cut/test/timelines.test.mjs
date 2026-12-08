@@ -51,7 +51,6 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     await tabs.getByRole('tab', { name: '时间线 02', exact: true }).waitFor();
     assert.equal(await tabs.getByRole('tab', { name: '时间线 02', exact: true }).getAttribute('aria-selected'), 'true');
     assert.equal((await listProjects()).length, 1, 'internal document handles do not become library projects');
-    await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
     assert.ok(await page.evaluate(() => window.__timelineChrome === document.querySelector('[data-titlebar]') && window.__timelineChrome.isConnected), 'top bar stays mounted');
     assert.ok(await page.evaluate(() => window.__timelineShell === document.querySelector('.workspace-shell')), 'workspace shell stays mounted');
 
@@ -83,47 +82,42 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     assert.equal(await page.locator('[data-workspace-timeline]').count(), 1, 'one active editor');
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), original);
     // A failed prefetch must leave the current route, document and preview in place.
-    await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
     await page.route(`**/api/projects/${bId}`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'test target unavailable' }) }));
     await tabs.getByRole('tab', { name: '短版', exact: true }).click();
     await tabs.getByRole('alert').waitFor();
     assert.ok(new URL(page.url()).pathname.endsWith(copyId));
     assert.equal(await page.locator('[data-workspace-timeline]').count(), 1);
     await page.unroute(`**/api/projects/${bId}`);
-    // Hold the next preview response: the compositor must keep the previous picture,
-    // rather than exposing the new editor's empty/black loading state.
-    const picture = await page.locator('[data-viewer-picture]').first().boundingBox();
-    assert.ok(picture);
-    const sample = { x: Math.round(picture.x + picture.width / 2), y: Math.round(picture.y + picture.height / 2), width: 8, height: 8 };
-    await page.mouse.move(10, 10);
-    const beforePicture = await page.screenshot({ clip: sample });
+    // Stalling target media must not keep the previous timeline or block another switch.
     const index = JSON.parse(await readFile(join(root, '.openfilm/timelines.json'), 'utf8'));
     const emptyFolder = index.timelines.find((entry) => entry.name === '短版').id;
     let releasePreview, previewRequested;
     const heldPreview = new Promise((resolve) => { releasePreview = resolve; });
     const requested = new Promise((resolve) => { previewRequested = resolve; });
     const previewRoute = new RegExp(`/timelines/${emptyFolder}/film\\.html`);
-    await page.route(previewRoute, async (route) => { previewRequested(); await heldPreview; await route.continue(); });
+    await page.route(previewRoute, async (route) => { previewRequested(); await heldPreview; await route.continue().catch(error => {
+      if (!String(error).includes('Route is already handled')) throw error; // the target iframe was unmounted
+    }); });
     let requestTimer;
     try {
       await tabs.getByRole('tab', { name: '短版', exact: true }).click();
       await Promise.race([requested, new Promise((_, reject) => { requestTimer = setTimeout(() => reject(new Error('No target preview requested')), 10_000); })]);
-      assert.equal(await page.evaluate(() => document.documentElement.dataset.documentSwitch), 'true');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement, '::view-transition-new(root)').opacity), '1', 'workspace stays visible while preview loads');
-      assert.deepEqual(await page.screenshot({ clip: sample }), beforePicture, 'old picture retained while next preview loads');
+      assert.equal(await tabs.getByRole('tab', { name: '短版', exact: true }).getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('[data-block-id]').count(), 0, 'target empty timeline is visible');
+      await page.locator('[data-viewer-picture] [role="status"]').first().waitFor();
+      await tabs.getByRole('tab', { name: '时间线 01 副本', exact: true }).click();
+      await page.waitForURL((url) => url.pathname.endsWith(copyId), { timeout: 3000 });
+      await page.locator('[data-block-id]').first().waitFor();
     } finally { clearTimeout(requestTimer); releasePreview(); }
-    await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
     await page.unroute(previewRoute);
-    await tabs.getByRole('tab', { name: '时间线 01 副本', exact: true }).click();
     await page.waitForURL((url) => url.pathname.endsWith(copyId));
-    await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
     // Repeated switches stay in one shell and release every previous editor.
     for (let n = 0; n < 3; n++) {
       for (const [name, id] of [['短版', bId], ['时间线 01 副本', copyId]]) {
         const started = Date.now();
         await tabs.getByRole('tab', { name, exact: true }).click();
         await page.waitForURL((url) => url.pathname.endsWith(id));
-        await page.waitForFunction(() => !document.documentElement.dataset.documentSwitch);
+        await page.locator('[data-workspace-timeline]').waitFor();
         console.log('timeline handoff ms', Date.now() - started);
         assert.ok(Date.now() - started < 3000, 'ready previews do not wait for the timeout');
         assert.equal(await page.locator('[data-workspace-timeline]').count(), 1);
@@ -133,6 +127,7 @@ test('timeline tabs create, switch, rename, duplicate and preserve the original 
     }
     assert.equal(await page.evaluate(() => window.__openingScreens), 0, 'no full-page loading screen during document handoff');
     await page.evaluate(() => window.__openingObserver.disconnect());
+    await page.locator('iframe[title="film"]:not([data-loading])').first().waitFor();
     const liveFrame = page.frames().find((frame) => /\/film\.html/.test(frame.url()) && !/film-host=0/.test(frame.url()));
     assert.ok(liveFrame, 'active timeline has its own preview');
     await liveFrame.waitForFunction(() => [...document.querySelectorAll('img')].some((image) => image.complete && image.naturalWidth > 0));

@@ -50,8 +50,8 @@ const documentSteps = new Map<string, { rev: string; steps: Steps<Step> }>();
 export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', noFilmYet = () => false }: { presentOnDraw?: boolean; editUnavailable?: string; noFilmYet?: () => boolean } = {}) {
   const noneYet = useRef(noFilmYet);
   noneYet.current = noFilmYet;
-  const [state, setState] = useState<FilmState | null>(presentOnDraw ? null : initial);
-  const [candidate, setCandidate] = useState<FilmCandidate | null>(null);
+  const [state, setState] = useState<FilmState | null>(initial);
+  const [candidate, setCandidate] = useState<FilmCandidate | null>(() => presentOnDraw && initial ? { ...initial, before: initial } : null);
   const candidateRef = useRef(candidate);
   const requestLatest = useRef<(() => void) | null>(null);
   const refresh = useCallback(() => requestLatest.current?.(), []);
@@ -115,8 +115,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   }, []);
   useEffect(() => {
     if (!initial || ref.current || candidateRef.current || brokenRev.current) return;
-    if (presentOnDraw) prepare({ ...initial, before: null });
-    else { ref.current = initial; setState(initial); }
+    ref.current = initial;
+    setState(initial);
+    if (presentOnDraw) prepare({ ...initial, before: initial });
   }, [initial, prepare, presentOnDraw]);
 
   /** The preview has drawn this exact revision. Commit the edit and its picture in the same render. */
@@ -148,6 +149,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if (brokenRev.current) { brokenRev.current = null; setBroken(null); setError(null); }
     const next = { value: latest.value, rev: latest.rev };
     if (presentOnDraw && !recover) {
+      if (!ref.current) { ref.current = next; setState(next); }
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
     }
@@ -244,6 +246,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       if (!quiet) setError(why);
       return Promise.resolve(why);
     }
+    const interruptedPreview = Boolean(candidateRef.current);
     prepare(null);
     const before = current.value;
     const next = { value: after, rev: current.rev };
@@ -306,8 +309,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       return null;
     });
     queue.current = written.then(() => {}, () => {});
+    if (interruptedPreview) refresh();
     return written;
-  }, [projectId, fromServer, prepare, setSteps, editUnavailable, presentOnDraw]);
+  }, [projectId, fromServer, prepare, refresh, setSteps, editUnavailable, presentOnDraw]);
 
   /* a step of another file: moved between the lists at once, its call made in turn with the film's writes; one that
      cannot be undone (the file changed since, elsewhere) leaves both lists, and says why. Resolves once made: true,

@@ -1,3 +1,4 @@
+import { poolPath, rebasePoolPath } from '../lib/media-pool-identity';
 /**
  * Studio's media pane: everything at one top level called All, folders as tiles beside the files, double-click a
  * folder to go in.
@@ -88,7 +89,7 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CLEAR, KIND_ICON, MediaPreview, useNearViewport } from './MediaPreview';
 import { useMediaImage } from '@/lib/media-queue';
 import { Tooltip } from './Tooltip';
-import { recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
+import { recycleRefusalWords } from '@/lib/recycle';
 import { retryImage } from '@/lib/retry-image';
 import { boxBetween, boxHits, boxPick, moveTargets, pickItem, type Box } from '@/lib/media-selection';
 import { barLayout, type BarWords } from '@/lib/media-bar';
@@ -149,6 +150,9 @@ export interface MediaPoolCommands { import(from: HTMLElement): void; newFolder(
 
 export interface MediaPoolProps {
   projectId: string;
+  /** Shared browsing scope; write callbacks still belong to the active document. */
+  stateKey?: string;
+  pathBase?: string;
   /** The project's media and pages; null while the first listing loads (the pane stays blank). */
   listing: MediaListing | null;
   sources: MediaSources;
@@ -173,7 +177,7 @@ export interface MediaPoolProps {
    */
   onMoveCheck?: (from: string, to: string) => Promise<{ file: string; unseen: string[] }[]>;
   /** Delete a file or folder (project-relative). Its clips were already taken off (`onDropClips`). */
-  onDelete: (path: string) => Promise<MediaResult>;
+  onDelete: (path: string, link?: boolean) => Promise<MediaResult>;
   /** A video's sound made a file of its own beside it (it shows up in the listing like any new file). */
   onExtractAudio?: (path: string) => Promise<MediaResult>;
   /** A picture of the project made its cover in the projects list. */
@@ -292,6 +296,8 @@ export interface MediaPoolProps {
 
 export function MediaPool({
   projectId,
+  stateKey = projectId,
+  pathBase = '',
   listing: media,
   sources,
   usedSrcs = [],
@@ -335,18 +341,18 @@ export function MediaPool({
   const clipboard = useResourceClipboard();
   const [transferring, setTransferring] = React.useState(false);
   const [transferTarget, setTransferTarget] = React.useState<{ paths: string[]; mode: 'copy' | 'link' } | null>(null);
-  const [view, setView] = React.useState<ViewState>(() => loadView(projectId));
+  const [view, setView] = React.useState<ViewState>(() => loadView(stateKey));
   /** The open folder, relative to assets/ ('' is All). */
-  const [at, setAtState] = React.useState(() => OPEN_FOLDER.get(projectId) ?? '');
+  const [at, setAtState] = React.useState(() => OPEN_FOLDER.get(stateKey) ?? '');
   const [folderHistory, setFolderHistory] = React.useState({ entries: [''], index: 0 });
   const setAt = React.useCallback((rel: string) => {
-    OPEN_FOLDER.set(projectId, rel); setAtState(rel); browser?.onFolder?.(rel);
+    OPEN_FOLDER.set(stateKey, rel); setAtState(rel); browser?.onFolder?.(rel);
     setFolderHistory(old => old.entries[old.index] === rel ? old : { entries: [...old.entries.slice(0, old.index + 1), rel], index: old.index + 1 });
-  }, [projectId, browser?.onFolder]);
+  }, [stateKey, browser?.onFolder]);
   const folderBack = (step: number) => {
     const index = Math.max(0, Math.min(folderHistory.entries.length - 1, folderHistory.index + step));
     const rel = folderHistory.entries[index]!;
-    setFolderHistory(old => ({ ...old, index })); OPEN_FOLDER.set(projectId, rel); setAtState(rel); browser?.onFolder?.(rel); setQuery(''); setPicked([]);
+    setFolderHistory(old => ({ ...old, index })); OPEN_FOLDER.set(stateKey, rel); setAtState(rel); browser?.onFolder?.(rel); setQuery(''); setPicked([]);
   };
   const [query, setQuery] = React.useState('');
   /* picked on the page's own toolbar (browser.control) */
@@ -366,10 +372,22 @@ export function MediaPool({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
   const [osDrag, setOsDrag] = React.useState(false);
+  const [poolDocument, setPoolDocument] = React.useState({ projectId, stateKey, pathBase });
+  if (poolDocument.projectId !== projectId) {
+    setPoolDocument({ projectId, stateKey, pathBase });
+    if (poolDocument.stateKey === stateKey) {
+      const rebase = (path: string) => rebasePoolPath(path, poolDocument.pathBase, pathBase);
+      setPicked(old => old.map(rebase));
+      if (anchor.current) anchor.current = rebase(anchor.current);
+      if (keyboardPick.current) keyboardPick.current = rebase(keyboardPick.current);
+    }
+    // An open operation must not retain closures targeting the previous document.
+    setMenu(null); setConfirm(null); setRenaming(null); setCreating(false);
+  }
   const inputRef = React.useRef<HTMLInputElement>(null);
   const inSaved = scope === 'saved';
   React.useLayoutEffect(() => {
-    if (browser?.folder) { OPEN_FOLDER.set(projectId, browser.folder.path); setAtState(browser.folder.path); setQuery(''); setPicked([]); }
+    if (browser?.folder) { OPEN_FOLDER.set(stateKey, browser.folder.path); setAtState(browser.folder.path); setQuery(''); setPicked([]); }
   }, [browser?.folder, setAt]);
   React.useLayoutEffect(() => { onFolderChange?.(at); }, [at, onFolderChange]);
   React.useEffect(() => { onSearchChange?.(query); }, [query, onSearchChange]);
@@ -377,7 +395,7 @@ export function MediaPool({
   /* the top folder: All of the project's media, or Saved */
   const topName = rootName ?? (inSaved ? t('saved.title') : t('media.filter_all'));
 
-  React.useEffect(() => { setView(loadView(projectId)); setAtState(OPEN_FOLDER.get(projectId) ?? ''); setPicked([]); }, [projectId]);
+  React.useEffect(() => { setView(loadView(stateKey)); setAtState(OPEN_FOLDER.get(stateKey) ?? ''); setPicked([]); setQuery(''); setFolderHistory({ entries: [''], index: 0 }); }, [stateKey]);
   /* the file the viewer shows is the host's: the one clicked last, when it is a file. One shown from elsewhere (a click
      on the timeline let it go, the chat pointed at one) is then all that is picked */
   const sentPath = React.useRef(selectedPath ?? null);
@@ -392,8 +410,8 @@ export function MediaPool({
     anchor.current = selectedPath ?? null;
   }, [selectedPath]);
   React.useEffect(() => {
-    try { window.localStorage.setItem(viewKey(projectId), JSON.stringify(view)); } catch { /* per-viewer only */ }
-  }, [projectId, view]);
+    try { window.localStorage.setItem(viewKey(stateKey), JSON.stringify(view)); } catch { /* per-viewer only */ }
+  }, [stateKey, view]);
 
   const root = media?.dir ?? 'assets';
   const assetRel = React.useCallback((path: string) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path), [root]);
@@ -697,25 +715,32 @@ export function MediaPool({
     { id: 'clipboard-separator', separator: true },
   ];
 
+  const projectLink = (path: string) => !inSaved && Boolean(linkOf(path));
+  const removeLink = (path: string) => projectLink(path) || browser?.isLinkEntry?.(path);
   const remove = async (targets: readonly { path: string; folder: boolean }[]) => {
-    const gone = targets.flatMap((target) => (target.folder
-      ? (media?.files ?? []).filter((f) => f.path.startsWith(`${target.path}/`)).map((f) => f.path)
-      : [target.path]));
-    const dropped = await onDropClips?.(gone);
-    if (dropped) { setNotice(dropped); return; }
-    let failed = false;
-    let kept: RecycleRefusal | null = null;
-    for (const target of targets) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await onDelete(target.path);
-      if (typeof result === 'object') kept ??= result;
-      else if (result !== 'ok') failed = true;
+    const regularPaths = targets.filter(target => !projectLink(target.path)).flatMap(target => target.folder
+      ? (media?.files ?? []).filter(f => f.path.startsWith(target.path + '/')).map(f => f.path)
+      : [target.path]);
+    if (regularPaths.length) {
+      const dropped = await onDropClips?.(regularPaths);
+      if (dropped) { setNotice(dropped); return; }
     }
-    /* Windows: the Recycle Bin would not take it, so it stays, and the person hears why */
-    if (kept) setNotice(recycleRefusalWords(t, kept));
-    else if (failed) setNotice(t('assets.deleteFailed'));
-    if (selectedPath && gone.includes(selectedPath)) showFile(null);
-    setPicked((cur) => cur.filter((key) => !targets.some((target) => target.path === key)));
+    const removed: string[] = [];
+    const notices = new Set<string>();
+    for (const target of targets) {
+      const link = projectLink(target.path);
+      try {
+        const result = await onDelete(target.path, link);
+        if (result === 'ok') removed.push(target.path);
+        else notices.add(typeof result === 'object' ? recycleRefusalWords(t, result) : t('assets.deleteFailed'));
+      } catch (error) {
+        notices.add(error instanceof Error && error.message ? error.message : t('assets.deleteFailed'));
+      }
+    }
+    setNotice([...notices].join(' ') || null);
+    const gone = (path: string) => removed.some(key => path === key || path.startsWith(key + '/'));
+    if (selectedPath && gone(selectedPath)) showFile(null);
+    setPicked(cur => cur.filter(key => !gone(key)));
   };
   /** Ask to delete these (picked) items. */
   const askDelete = (keys: readonly string[]) => {
@@ -831,7 +856,7 @@ export function MediaPool({
     ...(entryProtected(file.path) ? [] : [
       ...(file.kind === 'mg' && !file.bundle ? [] : [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(file.path) }]),
       moveEntry([file.path]),
-      { id: 'delete', label: t(browser?.isLinkEntry?.(file.path) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setConfirm({ targets: [{ path: file.path, folder: false }], name: file.name }) },
+      { id: 'delete', label: t(removeLink(file.path) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setConfirm({ targets: [{ path: file.path, folder: false }], name: file.name }) },
     ]),
   ];
   const folderMenu = (rel: string): ContextMenuEntry[] => [
@@ -843,7 +868,7 @@ export function MediaPool({
     ...(entryProtected(`${root}/${rel}`) ? [] : [
       { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(`${root}/${rel}`) },
       moveEntry([`${root}/${rel}`]),
-      { id: 'delete', label: t(browser?.isLinkEntry?.(`${root}/${rel}`) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => askDelete([`${root}/${rel}`]) },
+      { id: 'delete', label: t(removeLink(`${root}/${rel}`) ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => askDelete([`${root}/${rel}`]) },
     ]),
   ];
   /** Several picked: what can be done to all of them at once. */
@@ -1391,7 +1416,7 @@ export function MediaPool({
               />
             ) : (
               <FileTile
-                key={item.file.path}
+                key={poolPath(pathBase, item.file.path)}
                 row={rows}
                 refined={Boolean(browser)}
                 file={item.file}
@@ -1411,6 +1436,12 @@ export function MediaPool({
                 copyDrag={Boolean(browser?.transfer && dragKeys(item.file.path).some(entryProtected))}
                 fromProject={browser?.fromProject}
                 moving={() => dragKeys(item.file.path)}
+                dragSelection={() => {
+                  if (chosen.length < 2 || !chosen.includes(item.file.path)) return [];
+                  const keys = new Set(chosen);
+                  const files = (items ?? []).flatMap(row => row.type === 'file' && keys.has(row.file.path) ? [row.file] : []);
+                  return files.some(f => f.bundle) ? [] : files;
+                }}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
                 typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
@@ -1448,18 +1479,18 @@ export function MediaPool({
       />
       <ConfirmDialog
         open={confirm != null}
-        title={!confirm ? '' : confirm.targets.every(target => browser?.isLinkEntry?.(target.path)) ? t('resourceCenter.removeLink') : confirm.targets.length > 1 ? t('media.deleteManyTitle').replace('{n}', String(confirm.targets.length))
+        title={!confirm ? '' : confirm.targets.every(target => removeLink(target.path)) ? t('resourceCenter.removeLink') : confirm.targets.length > 1 ? t('media.deleteManyTitle').replace('{n}', String(confirm.targets.length))
           : confirm.targets[0]?.folder ? t('media.deleteFolderTitle').replace('{name}', confirm.name) : t('assets.deleteConfirmTitle')}
         description={(() => {
           if (!confirm) return '';
-          if (confirm.targets.every(target => browser?.isLinkEntry?.(target.path))) return t('resourceCenter.removeLinkHint');
+          if (confirm.targets.every(target => removeLink(target.path))) return t('resourceCenter.removeLinkHint');
           const many = confirm.targets.length > 1;
           const hits = usedSrcs.filter((src) => confirm.targets.some((x) => srcHitsAsset(src, x.path) || src.startsWith(`${x.path}/`))).length;
           if (!hits) return t(many ? 'media.deleteManyConfirm' : 'assets.deleteConfirm');
           if (many) return t(hits === 1 ? 'media.deleteManyAlsoClip' : 'media.deleteManyAlsoClips').replace('{n}', String(hits));
           return t(hits === 1 ? 'assets.deleteAlsoClip' : 'assets.deleteAlsoClips').replace('{n}', String(hits));
         })()}
-        confirmLabel={t(confirm?.targets.every(target => browser?.isLinkEntry?.(target.path)) ? 'resourceCenter.removeLink' : 'assets.delete')}
+        confirmLabel={t(confirm?.targets.every(target => removeLink(target.path)) ? 'resourceCenter.removeLink' : 'assets.delete')}
         cancelLabel={t('confirm.cancel')}
         danger
         onCancel={() => setConfirm(null)}
@@ -1567,7 +1598,7 @@ function FolderTile(p: {
       onClick={p.onPress} onDoubleClick={p.onOpen} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); p.onMenu(e); }} {...p.drop}>
       <div className="pt-[7px]">
         <div className={`${TILE_BOX} folder-tile ${on ? 'ring-[var(--accent)]' : 'ring-transparent'}`} data-on={on || undefined}>
-          <FolderArt sheets={p.covers.slice(0, 2).map((file) => (file.kind === 'mg' ? <PagePoster key={file.path} file={file} sources={p.sources} /> : <MediaPreview key={file.path} file={file} sources={p.sources} />))} open={p.target} mark={mark} count={p.count} />
+          <FolderArt sheets={p.covers.slice(0, 2).map((file) => (file.kind === 'mg' ? <PagePoster key={p.sources.file(file)} file={file} sources={p.sources} /> : <MediaPreview key={p.sources.file(file)} file={file} sources={p.sources} />))} open={p.target} mark={mark} count={p.count} />
           {p.progress != null ? <UploadBar ratio={p.progress} /> : null}
         </div>
       </div>
@@ -1618,6 +1649,7 @@ function FileTile(p: {
   studioRef?: () => StudioRef;
   /** What a drag of it moves into a folder: it, or every one picked with it. */
   moving: () => readonly string[];
+  dragSelection: () => WorkspaceResource[];
   onOpen?: (() => void) | undefined;
   onPress: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; onRename: (name: string) => void; onCancelRename: () => void;
   /** A link to media kept elsewhere: what to say of it (where it is kept, or that it cannot be reached). */
@@ -1664,7 +1696,8 @@ function FileTile(p: {
       /* a drag picks nothing: picking opens the inspector, and the pane laid out again under the pointer (or hidden for
          room) would lose the drag */
       onDragStart={(e) => {
-        setResourceDragData(e.dataTransfer, p.library ? { ...p.file, saved: p.file.path } : p.fromProject ? { ...p.file, fromProject: p.fromProject } : p.file);
+        const source = (f: WorkspaceResource) => p.library ? { ...f, saved: f.path } : p.fromProject ? { ...f, fromProject: p.fromProject } : f;
+        setResourceDragData(e.dataTransfer, source(p.file), p.dragSelection().map(source));
         dragPicture(e);
         if (p.studioRef) e.dataTransfer.setData(STUDIO_REF_TYPE, JSON.stringify([referenceOf(p.studioRef())]));
         /* any file can go into a folder of this pane: a page's links are written again as it moves (Studio); one of

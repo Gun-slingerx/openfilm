@@ -51,6 +51,10 @@ export interface ResourceDragItem {
 
 const KINDS: readonly ResourceKind[] = ['video', 'image', 'audio', 'mg', 'other'];
 
+const RESOURCE_SET_TYPE = 'application/x-openfilm-resource-list';
+let liveSelection: ResourceDragItem[] = [];
+export const peekResourceSelection = () => liveSelection;
+
 let liveResourceDrag: ResourceDragItem | null = null;
 
 export function peekResourceDrag(): ResourceDragItem | null {
@@ -59,14 +63,18 @@ export function peekResourceDrag(): ResourceDragItem | null {
 
 export function clearResourceDrag(): void {
   liveResourceDrag = null;
+  liveSelection = [];
 }
 
 export function setResourceDragData(
   data: Pick<DataTransfer, 'setData'>,
   file: ResourceDragItem,
+  selected: readonly ResourceDragItem[] = [],
 ): void {
   const item = normalizeResourceDragItem(file);
   liveResourceDrag = item;
+  liveSelection = selected.map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => f !== null);
+  if (item && liveSelection.length > 1) data.setData(RESOURCE_SET_TYPE, JSON.stringify(liveSelection));
   if (!item) return;
   data.setData(RESOURCE_DRAG_TYPE, JSON.stringify(item));
   data.setData('text/plain', item.path);
@@ -153,6 +161,15 @@ export function readResourceDragData(
   } catch {
     return null;
   }
+}
+
+export function readResourceSelection(data: Pick<DataTransfer, 'getData'>): ResourceDragItem[] {
+  const raw = data.getData(RESOURCE_SET_TYPE);
+  if (!raw) return [];
+  try {
+    const values: unknown = JSON.parse(raw);
+    return Array.isArray(values) ? values.map(normalizeResourceDragItem).filter((f): f is ResourceDragItem => f !== null) : [];
+  } catch { return []; }
 }
 
 function normalizeResourceDragItem(value: unknown): ResourceDragItem | null {

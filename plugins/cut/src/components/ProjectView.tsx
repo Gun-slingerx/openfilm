@@ -18,7 +18,7 @@ import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type 
 import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
-import { documentShown, openDocument, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
+import { openDocument, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
 import { JUMP_FRAMES, loopBack, playStart, shuttleRate, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
@@ -701,7 +701,7 @@ export function ProjectView({ projectId, onProject }: {
   blocksRef.current = React.useMemo(() => timelineTracks.flatMap((tr) => tr.blocks), [timelineTracks]);
   /* Until the first draw, use the duration already known for this revision or the length the timeline can read.
      If the preview fails, use the timeline's length without the stand-ins for clips that have no length. */
-  const cachedDuration = !film.film && !previewError && layoutFilm && initial && (!candidate || candidate.rev === initial.rev)
+  const cachedDuration = !info && !previewError && initial && layoutFilm === initial.value
     ? loaded?.project.duration ?? 0 : 0;
   const durationBlocks = film.film ? blocksRef.current : baseTracks.flatMap((track) => track.blocks);
   const totalMs = info && !previewError ? drawnMs : cachedDuration > 0.001 ? Math.round(cachedDuration * 1000)
@@ -4188,17 +4188,11 @@ export function ProjectView({ projectId, onProject }: {
    * Import `files`, then insert them as `where` says (worked out from their real lengths), making room for them where
    * they land on a track with an edit mode: one step to undo.
    */
-  const importAndPlace = React.useCallback(async (
-    files: File[],
+  const placeRun = React.useCallback(async (
+    items: ResourceDragItem[],
     where: (items: ResourceDragItem[]) => { inserts: AssetRunInsert[] } | { error: 'not-clip' | 'locked' },
     mode?: EditMode,
   ): Promise<string | null> => {
-    let items: ResourceDragItem[];
-    try {
-      items = await Promise.all((await onImport(files, 'assets', () => {})).map(resourceOf));
-    } catch (e) {
-      return e instanceof Error && e.message ? e.message : t('plugin.cut.assets.uploadFailed');
-    }
     const plan = where(items);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     const first = plan.inserts[0];
@@ -4213,7 +4207,36 @@ export function ProjectView({ projectId, onProject }: {
     const failed = await edit(placed.ops, 'plugin.cut.history.stepDrop');
     if (!failed && placed.said) toast.show(placed.said);
     return failed;
-  }, [onImport, resourceOf, edit, roomFor, t, withFileSounds, toast]);
+  }, [edit, roomFor, t, withFileSounds, toast]);
+  const importAndPlace = React.useCallback(async (
+    files: File[],
+    where: (items: ResourceDragItem[]) => { inserts: AssetRunInsert[] } | { error: 'not-clip' | 'locked' },
+    mode?: EditMode,
+  ): Promise<string | null> => {
+    let items: ResourceDragItem[];
+    try {
+      items = await Promise.all((await onImport(files, 'assets', () => {})).map(resourceOf));
+    } catch (e) {
+      return e instanceof Error && e.message ? e.message : t('plugin.cut.assets.uploadFailed');
+    }
+    return placeRun(items, where, mode);
+  }, [onImport, resourceOf, placeRun, t]);
+
+  const dropSelection = React.useCallback(async (files: ResourceDragItem[], target: AssetDropTarget, atMs: number) => {
+    const items: ResourceDragItem[] = [];
+    for (const file of files) {
+      let path = file.path;
+      if (file.fromProject) path = await project(projectId).fileFrom(file.fromProject, file.path);
+      else if (file.saved) {
+        const taken = await project(projectId).takeSaved(file.saved);
+        if (!('path' in taken)) return t('plugin.cut.timeline.dropNotClip');
+        path = taken.path;
+      }
+      const probe = !file.durationMs && (file.kind === 'video' || file.kind === 'audio') ? await resourceOf(path) : {};
+      items.push({ ...file, ...probe, path });
+    }
+    return placeRun(items, run => assetRunInsert(run, tracksRef.current, null, atMs, target.edit, stageRef.current, target), target.edit);
+  }, [projectId, resourceOf, placeRun, t]);
   /* on the timeline: where they were dropped, as a drag from the media pane lands */
   const dropFiles = React.useCallback(async (
     all: File[], hit: AssetLaneHit | null, atMs: number, mode?: EditMode, target?: AssetDropTarget | { replace: TimelineBlock },
@@ -5290,10 +5313,9 @@ export function ProjectView({ projectId, onProject }: {
                           height: `${(frameBox.inner.h / frameBox.h) * 100}%`,
                         }}>
                           <Preview ref={preview} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
-                            onInfo={onInfo} onKey={previewKey} onError={(error) => { setPreviewError(error); if (error) documentShown(projectId); }} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
+                            onInfo={onInfo} onKey={previewKey} onError={setPreviewError} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
                             filmUnavailable={filmProblem !== null} managed revision={previewRevision} onRevisionNeeded={film.refresh}
                             onSpans={onSpans}
-                            onPictureReady={() => documentShown(projectId)}
                             onShown={() => setPageShown((n) => n + 1)}>
                             {/* grading, the picture is looked at, not arranged: no picking or moving layers on it */}
                             {!fullscreen ? (
@@ -5571,6 +5593,7 @@ export function ProjectView({ projectId, onProject }: {
                     onCopy={copyBlocks}
                     onPaste={pasteAt}
                     onDropAsset={dropAsset}
+                    onDropSelection={dropSelection}
                     onApplyDrop={library.applyDrop}
                     onDropFiles={dropFiles}
                     onExportBlock={openClipExport}
