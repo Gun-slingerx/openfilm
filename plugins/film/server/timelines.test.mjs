@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { createExports, projectFiles } from './exports.mjs';
 import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { conversationTimeline, conversationIndex, selectTimeline, createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
 import { previewKey } from './preview-cache.mjs';
-import { listFiles, removeProjectMediaLink } from 'openfilm/kernel/server/files';
+import { bringIn, importFile, makeFolder, listFiles, removeProjectMediaLink } from 'openfilm/kernel/server/files';
 import { bringClip } from './saved-clips.mjs';
 
 async function project(t, film = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'a', src: 'assets/a.mp4', time: [0, 2] }] }] }) {
@@ -220,4 +221,44 @@ test('shared links are removed by entry, and timeline use or another conversatio
   assert.equal(await readFile(source, 'utf8'), 'original');
   assert.equal(await readFile(join(root, 'assets/a.mp4'), 'utf8'), 'original');
   assert.ok(!(await listFiles(current)).files.some(f => f.path.endsWith('/alias.mp4')));
+});
+
+
+test('sibling timeline imports into the shared pool with caller-relative results', async (t) => {
+  const root = await project(t);
+  const { created } = await createTimeline(root, { revision: 0, name: 'B' });
+  const child = await timelineRoot(root, created.id);
+  const pool = (await listFiles(child)).mediaRoot;
+  assert.equal(pool, '../../assets');
+  const folder = await makeFolder(child, `${pool}/New`);
+  const source = join(root, 'picked.mp4');
+  await writeFile(source, 'video bytes');
+  assert.deepEqual(await bringIn(child, folder, [source], 'copy'), [`${pool}/New/picked.mp4`]);
+  const upload = await importFile(child, `${folder}/upload.mp4`, Readable.from(['upload bytes']));
+  assert.equal(upload.path, `${pool}/New/upload.mp4`);
+  assert.equal((await importFile(child, `${folder}/upload.mp4`, Readable.from(['upload bytes']))).reused, true);
+  await mkdir(join(root, 'picked-folder'));
+  await writeFile(join(root, 'picked-folder', 'inside.mp4'), 'nested video');
+  assert.deepEqual(await bringIn(child, pool, [join(root, 'picked-folder')], 'copy'), [`${pool}/picked-folder`]);
+  assert.equal(await readFile(join(root, 'assets/New/picked.mp4'), 'utf8'), 'video bytes');
+  assert.equal(await readFile(join(root, 'assets/picked-folder/inside.mp4'), 'utf8'), 'nested video');
+  assert.ok((await listFiles(child)).files.some(f => f.path === upload.path));
+});
+
+test('shared imports reject another conversation, private folders and linked destinations', async (t) => {
+  const root = await project(t);
+  const { created } = await createTimeline(root, { revision: 0, name: 'B' });
+  await conversationTimeline(root, created.id, 'first');
+  const otherId = await conversationTimeline(root, created.id, 'second');
+  const child = await timelineRoot(root, created.id);
+  const other = await timelineRoot(root, otherId);
+  const foreign = relative(child, join(other, 'assets')).split('\\').join('/');
+  await mkdir(join(root, 'assets'), { recursive: true });
+  await symlink(other, join(root, 'assets/linked'), 'dir');
+  for (const path of [foreign, '../../.openfilm/private', '../../assets/linked']) {
+    await assert.rejects(bringIn(child, path, [], 'copy'));
+    await assert.rejects(importFile(child, `${path}/bad.mp4`, Readable.from(['bad'])));
+    await assert.rejects(makeFolder(child, `${path}/bad-folder`));
+  }
+  await assert.rejects(bringIn(child, 'assets/../private', [], 'copy'));
 });

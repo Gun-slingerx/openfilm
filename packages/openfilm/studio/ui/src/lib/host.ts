@@ -43,7 +43,7 @@ export interface HostConversationEdit { title?: string; pinned?: boolean; archiv
 export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: () => void }
 
 /** Settings → Developer, as the app keeps it (`developer` below). */
-export interface HostDeveloper { logs: boolean; changes: boolean }
+export interface HostDeveloper { logs: boolean; changes: boolean; tokenUsage?: boolean; tokenRates?: { input: number | null; output: number | null; cached: number | null } | null }
 
 /** The project identity and current folder shared with an embedded chat. */
 export interface HostProject { id: string; name: string; path: string; timelineName?: string; conversationOwner?: { id: string; name: string; path: string } }

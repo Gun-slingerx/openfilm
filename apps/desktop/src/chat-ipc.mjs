@@ -1,3 +1,4 @@
+import { summarizeTurnUsage } from './turn-usage.mjs';
 /**
  * The page's way to the chat's record (chat-store.mjs) and to the app's own preferences:
  *
@@ -64,11 +65,16 @@ export async function withAgentRecord(found, prompt = null) {
  * system's notifications of a turn done, stopped or waiting while the window is not in front (off until enabled;
  * turn-notices.mjs).
  */
+export function validTokenRates(value) {
+  return value && ['input', 'output', 'cached'].every(k => (value[k] === null || (typeof value[k] === 'number' && Number.isFinite(value[k]) && value[k] >= 0)))
+    ? { input: value.input, output: value.output, cached: value.cached } : null;
+}
+
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true };
-  } catch { return { developer: false, changes: true, notify: false }; }
+    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tokenUsage: raw.tokenUsage === true, tokenRates: validTokenRates(raw.tokenRates) };
+  } catch { return { developer: false, changes: true, notify: false, tokenUsage: false, tokenRates: null }; }
 }
 
 /** how many turns' snapshots are kept at once: one per running turn, and a few whose end was never asked about */
@@ -131,6 +137,26 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:chat:unsaved', async ({ project: path, except }) => unsavedTurns(await project(path), {
     except: Array.isArray(except) ? except.filter((id) => typeof id === 'string') : [],
   }));
+  const usageCache = new Map();
+  let usageQueue = Promise.resolve();
+  handle('desktop:chat:usage', async ({ project: path, turnId }) => {
+    const dir = await project(path);
+    const key = JSON.stringify([dir, turnId]);
+    const read = async () => {
+      const cached = usageCache.get(key);
+      if (cached && Date.now() - cached.at < 30_000) return cached.value;
+      const found = await withAgentRecord(readLog(dir, turnId));
+      const value = summarizeTurnUsage(found);
+      if (value.requests && found?.events?.some(e => e.kind === 'done')) {
+        usageCache.set(key, { at: Date.now(), value });
+        if (usageCache.size > 128) usageCache.delete(usageCache.keys().next().value);
+      }
+      return value;
+    };
+    const result = usageQueue.then(read);
+    usageQueue = result.then(() => {}, () => {});
+    return result;
+  });
   handle('desktop:chat:log', async ({ project: path, turnId, since }) => {
     const dir = await project(path);
     const at = since && ['events', 'calls', 'callsFile'].every((key) => Number.isFinite(since[key])) ? since : null;
@@ -220,7 +246,8 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:prefs', async () => read());
   handle('desktop:prefs:set', async (next) => {
     const prefs = { ...read() };
-    for (const key of ['developer', 'changes', 'notify']) if (typeof next[key] === 'boolean') prefs[key] = next[key];
+    for (const key of ['developer', 'changes', 'notify', 'tokenUsage']) if (typeof next[key] === 'boolean') prefs[key] = next[key];
+    if ('tokenRates' in next) prefs.tokenRates = validTokenRates(next.tokenRates);
     if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
     writeFileSync(file, `${JSON.stringify(prefs, null, 2)}\n`);
     tell('desktop:prefs', prefs);

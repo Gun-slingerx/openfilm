@@ -35,7 +35,8 @@ import { CoverStrip } from './CoverStrip';
 import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } from './CoverAdd';
 import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
-import { coverImageEdits } from './CoverImage';
+import { lockedCoverPlan } from './LockedCoverPlan';
+import { coverPackagingEdits, coverImageEdits } from './CoverImage';
 import { CoverAiDesign, type CoverDesign } from './CoverAiDesign';
 import { CoverCropBar, CoverCropOverlay, fillBox, type CropBox } from './CoverCrop';
 import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from './CoverPlatform';
@@ -183,9 +184,10 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
   const changed = React.useCallback(() => { dirty.current = true; }, []);
   /* Cancel: every cover the design reached put back as it was, every one it made taken away */
   const discard = () => finish(async () => {
+    await editor.current?.settled();
     for (const [folder, text] of design.current) {
       // eslint-disable-next-line no-await-in-loop
-      await (text == null ? coversApi.discard(projectId, folder) : coversApi.restore(projectId, folder, text)).catch(() => {});
+      await (text == null ? coversApi.discard(projectId, folder) : coversApi.restore(projectId, folder, text));
     }
     design.current.clear();
     onClose();
@@ -466,6 +468,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
   const kindOf = (clip: Clip): CoverLayer['kind'] => (isCoverLook(clip) ? 'look' : isCoverPicture(clip) ? 'picture' : /-subject/.test(clip.src) ? 'subject'
     : isTextClip(clip.src) ? 'words' : isLibrarySticker(clip.src) ? 'sticker' : 'other');
   const layerName = (clip: Clip) => {
+    if ((clip.id.startsWith('cover-packaging-') || clip.id.startsWith('cover-decoration-')) && clip.attrs?.['data-cover-layer-name']) return clip.attrs['data-cover-layer-name'];
     const look = lookIdOf(clip.src);
     return look ? lookName(look) : isCoverPicture(clip) ? t('plugin.cut.covers.picture') : /-subject/.test(clip.src) ? t('plugin.cut.covers.subject')
       : (clip.overrides as FilmOverride[] | undefined)?.map((o) => (o as { text?: unknown }).text).find((w): w is string => typeof w === 'string')
@@ -513,8 +516,21 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     ] as never, 'plugin.cut.covers.stepLook');
   };
   const applyLook = (look: CoverLook) => job(look.id, () => putLook(look.id));
-  const applyDesign = (d: CoverDesign) => new Promise<void>((resolve) => {
-    if (!job(d.look, async () => { try { await putLook(d.look, d); } finally { resolve(); } })) resolve();
+  const applyDesign = (d: CoverDesign) => new Promise<void>((resolve, reject) => {
+    if (!job('packaging', async () => {
+      try {
+        if (d.layers) {
+          if(d.plan) lockedCoverPlan(JSON.stringify({...d.plan,facesReviewed:true}));
+          const layers = d.layers.length ? (await coversApi.packaging(projectId, here, d.layers)).clips : [];
+          if(d.artwork){const b=d.artwork.box;
+            if (![b.x,b.y,b.w,b.h].every(Number.isFinite) || b.x<0 || b.y<0 || b.w<=0 || b.h<=0 || b.x+b.w>1 || b.y+b.h>1 || b.w*b.h>0.28) throw new Error('包装区域无效');layers.push({id:'cover-packaging-artwork',src:`../../${d.artwork.path}`,time:[0,1],box:{x:b.x*stage.w,y:b.y*stage.h,w:b.w*stage.w,h:b.h*stage.h},style:'object-fit: contain',attrs:{'data-cover-layer-name':'AI 标题与装饰'}});}
+          const before = filmRef.current?.tracks.flatMap(t => t.clips) ?? [];
+          const error = await edit(coverPackagingEdits(before, layers as never), 'plugin.cut.covers.stepLook');
+          if (error) throw new Error(error);
+        } else await putLook(d.look, d);
+        resolve();
+      } catch (error) { reject(error); throw error; }
+    })) reject(new Error('封面正在保存，请稍后重试'));
   });
   const noLook = () => job('look', async () => {
     const had = partNow(isCoverLook)?.clip;
@@ -886,7 +902,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     return () => window.removeEventListener('keydown', on);
   }, []);
   const settledNow = React.useRef(film.settled);
-  settledNow.current = film.settled;
+  settledNow.current = async () => { stageControl.current?.flushPending(); await film.flush(); };
   const escapeNow = React.useRef<() => boolean>(() => false);
   escapeNow.current = () => {
     if (crop) { setCrop(null); return true; }
@@ -995,10 +1011,10 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
         ai={(
           <CoverAiDesign references={references} onReferences={setReferences} projectId={projectId} looks={looks} stage={stage}
             cover={{ ratio: shape.ratio, name: t(`plugin.cut.covers.shape_${shape.id}`), where: t(`plugin.cut.covers.where_${shape.id}`) }}
-            picture={pictureView} picturePath={pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} onApply={applyDesign}
-            onMakeImage={async ({ prompt, refs, pick, signal }) => {
+            picture={pictureNow?.clip.attrs?.['data-cover-original-src'] && pictureView ? {...pictureView, url:folderUrl(pictureNow.clip.attrs['data-cover-original-src']) ?? pictureView.url} : pictureView} picturePath={pictureNow?.clip.attrs?.['data-cover-original-src'] ? pictureFileOf({src:pictureNow.clip.attrs['data-cover-original-src']}) : pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} onApply={applyDesign}
+            onMakeImage={async ({ prompt, refs, pick, signal, transparent, ratio }) => {
               if (!root) throw new Error('工程尚未就绪');
-              const receipt = await makeMedia(root, 'image', { out: `cover-${name}-${crypto.randomUUID()}`, prompt, ref: [...refs], ratio: shape.ratio, size: '2k' }, pick, signal);
+              const receipt = await makeMedia(root, 'image', { out: `cover-${name}-${crypto.randomUUID()}`, prompt, ref: [...refs], ratio: ratio ?? shape.ratio, size: '2k', ...(transparent ? {transparent:true} : {}) }, pick, signal);
               const path = madePath(receipt);
               const url = folderUrl(`../../${path}`);
               if (!url) throw new Error('无法读取生成图片');
@@ -1006,7 +1022,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
               return { path, url };
             }}
             onApplyImage={async image => {
-              if (pictureFileOf(partNow(isCoverPicture)?.clip)) throw new Error('底图已锁定，请应用模板排版方案。');
               const error = await edit(coverImageEdits(clips.map(c => c.clip), image.path), 'plugin.cut.covers.stepPicture');
               if (error) throw new Error(error);
             }} />

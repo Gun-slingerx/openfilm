@@ -302,6 +302,31 @@ async function mediaDocuments(root, wholeProject = false) {
     }));
 }
 
+/** Resolve a shared import destination to its owning document before writing or recording links.
+ * Only this conversation's assets are writable through a sibling-relative import target.
+ * @param {string} root @param {string} rel
+ */
+async function sharedImportTarget(root, rel) {
+  root = resolve(root);
+  const abs = inside(root, rel);
+  for (const { folder } of await mediaDocuments(root)) {
+    const local = posix(relative(folder, abs));
+    if (local === ASSETS || local.startsWith(`${ASSETS}/`)) {
+      inside(folder, local);
+      for (let at = abs; at !== folder; at = dirname(at)) {
+        if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) {
+          throw new FileError('Linked media is read-only. Choose a local assets folder.');
+        }
+      }
+      return { root: folder, rel: local };
+    }
+  }
+  throw new FileError('Choose an assets folder in this conversation.');
+}
+
+/** @param {string} root @param {string} owner @param {string} rel */
+const importedPath = (root, owner, rel) => posix(relative(resolve(root), resolve(owner, rel)));
+
 /** @param {string} root @param {{wholeProject?:boolean}} [options] */
 export async function listFiles(root, { wholeProject = false } = {}) {
   root = resolve(root);
@@ -368,6 +393,13 @@ async function discardImport(/** @type {string} */ path, /** @type {unknown} */ 
  */
 export async function importFile(root, rel, body) {
   askedInside(root, rel);
+  if (relative(resolve(root), resolve(root, rel)).split(sep)[0] === '..' || rel.startsWith('timelines/')) {
+    const target = await sharedImportTarget(root, rel);
+    if (target.root !== resolve(root)) {
+      const result = await importFile(target.root, target.rel, body);
+      return { ...result, path: importedPath(root, target.root, result.path) };
+    }
+  }
   const asked = cleanLast(rel);
   const dir = dirname(inside(root, asked));
   await mkdir(dir, { recursive: true });
@@ -403,9 +435,14 @@ export async function importFile(root, rel, body) {
   }
 }
 
-/** Make a folder under assets/ (a person's folder shows even while empty). */
+/** Make a folder under assets/ (a person's folder shows even while empty).
+ * @returns {Promise<string>} */
 export async function makeFolder(/** @type {string} */ root, /** @type {string} */ asked) {
   askedInside(root, asked);
+  if (relative(resolve(root), resolve(root, asked)).split(sep)[0] === '..' || asked.startsWith('timelines/')) {
+    const target = await sharedImportTarget(root, asked);
+    if (target.root !== resolve(root)) return importedPath(root, target.root, await makeFolder(target.root, target.rel));
+  }
   const rel = cleanLast(asked);
   const abs = inside(root, rel);
   if (existsSync(abs)) throw new FileError(`${rel} is already there`, 409);
@@ -772,10 +809,20 @@ async function atLeast(/** @type {string} */ path, /** @type {number} */ limit) 
  * @param {string} root @param {string} into @param {string[]} paths @param {'copy' | 'link' | 'auto'} mode
  * @param {{ anywhere?: boolean, platform?: string, makeLink?: typeof symlink, onLinked?: (rel: string) => void,
  *   big?: number, clone?: (from: string, to: string, folder: boolean) => Promise<void>, sameFile?: typeof link, sourceName?: (source: string) => string }} [o]
+ * @returns {Promise<string[]>}
  */
 export async function bringIn(root, into, paths, mode, { anywhere = false, platform = process.platform, makeLink = symlink, onLinked, big = LEAVE_IN_PLACE,
   clone = cloneTo, sameFile = link, sourceName } = {}) {
-  if (!anywhere && into !== ASSETS && !into.startsWith(`${ASSETS}/`)) throw new FileError('media goes in assets/');
+  if (!anywhere) {
+    const target = await sharedImportTarget(root, into);
+    if (target.root !== resolve(root)) {
+      const rebase = (/** @type {string} */ rel) => importedPath(root, target.root, rel);
+      const landed = await bringIn(target.root, target.rel, paths, mode, { platform, makeLink,
+        onLinked: onLinked ? (rel) => onLinked(rebase(rel)) : undefined, big, clone, sameFile, sourceName });
+      return landed.map(rebase);
+    }
+    into = target.rel;
+  }
   const dir = into ? inside(root, into) : root;
   await mkdir(dir, { recursive: true });
   /** @type {string[]} */

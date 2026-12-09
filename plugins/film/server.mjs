@@ -56,7 +56,7 @@ import {
   CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
   compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
-  discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
+  coverPackaging, discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
 import {
@@ -305,7 +305,7 @@ const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
  * What a cover's route is asked.
- * @typedef {{ folder?: unknown, folders?: unknown, at?: unknown, still?: unknown, picture?: unknown, color?: unknown, look?: unknown, name?: unknown, stage?: unknown, from?: unknown, format?: unknown, reveal?: unknown, text?: unknown }} CoverAsk
+ * @typedef {{ layers?: unknown, folder?: unknown, folders?: unknown, at?: unknown, still?: unknown, picture?: unknown, color?: unknown, look?: unknown, name?: unknown, stage?: unknown, from?: unknown, format?: unknown, reveal?: unknown, text?: unknown }} CoverAsk
  */
 
 /** @param {import('openfilm/plugin-server').PluginStudio} studio @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
@@ -630,6 +630,7 @@ export default (studio) => {
     'POST /projects/:project/covers': cover(async (at, ask) => ({ folder: await makeCover(at, ask) })),
     'POST /projects/:project/covers/open': cover(async (at, ask) => ({ project: await openProject(coverFolder(at, ask.folder).abs, { create: false }) })),
     'POST /projects/:project/covers/frame': cover(async (at, ask) => ({ clip: await coverFrame(at, ask.folder, ask.at, ask.still) })),
+    'POST /projects/:project/covers/packaging': cover(async (at, ask) => ({ clips: await coverPackaging(at, ask.folder, ask.layers) })),
     'POST /projects/:project/covers/look': cover(async (at, ask) => ({ clip: await coverLook(at, ask.folder, ask.look) })),
     'POST /projects/:project/covers/picture': cover(async (at, ask) => ({ clip: await coverPicture(at, ask.folder, ask) })),
     'POST /projects/:project/covers/main': cover(async (at, ask, id) => {

@@ -1,3 +1,4 @@
+import { changeProjectFilm, settleProjectFilm } from './film.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
-import { coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover, sharpenCovers } from './covers.mjs';
+import { coverPackaging, coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover, sharpenCovers } from './covers.mjs';
 import { refreshCommunity } from 'openfilm/kernel/server/library';
 import { officialPacks, published, serveCommunity, useFakeCommunity } from 'openfilm/testing/fake-community';
 
@@ -240,4 +241,59 @@ test('a moment as the editor\'s own player showed it: there at once as a quick p
   assert.equal(frameOf()?.src, 'frame-1500.jpg');
   assert.deepEqual(frameOf()?.box, { x: -185, y: 0, w: 640, h: 360 });
   assert.deepEqual(await sharpenCovers(root, [folder]), [], 'nothing left to draw again');
+});
+
+
+test('discarding and recreating the same cover does not merge back the old frame', async () => {
+  const root = project();
+  const folder = await makeCover(root, { name: 'again', stage: { w: 200, h: 200 }, color: '#000000' });
+  const abs = join(root, folder);
+  await changeProjectFilm(abs, value => { value.tracks[0].clips[0].src = 'frame-57853-q.jpg'; return {value}; });
+  process.env.OPENFILM_TRASH_DIR = join(root, '.trash');
+  try { await discardCover(root, folder); } finally { delete process.env.OPENFILM_TRASH_DIR; }
+  assert.equal(await makeCover(root, { name: 'again', stage: { w: 200, h: 200 }, color: '#ffffff' }), folder);
+  const fresh = await settleProjectFilm(abs);
+  assert.doesNotMatch(fresh.text, /frame-57853/);
+  assert.ok(existsSync(join(abs, fresh.value.tracks[0].clips[0].src)));
+});
+
+
+test('packaging creates editable foreground layers without changing the base document or files', async () => {
+  const root=project();
+  const folder=await makeCover(root,{name:'packaging',stage:{w:320,h:180},color:'#123456'});
+  const file=join(root,folder,'film.html'), before=readFileSync(file);
+  const value=readFilmFile(before.toString()).value;
+  const base=join(root,folder,value.tracks[0].clips[0].src), baseBytes=readFileSync(base);
+  const clips=await coverPackaging(root,folder,[{kind:'text',text:'标题<script>bad()</script>',x:0.1,y:0.1,w:0.8,h:0.2},{kind:'rect',x:0.1,y:0.4,w:0.2,h:0.03}]);
+  assert.equal(clips.length,2);
+  assert.notEqual(clips[0].src,clips[1].src);
+  assert.deepEqual(readFileSync(file),before);
+  assert.deepEqual(readFileSync(base),baseBytes);
+  assert.match(readFileSync(join(root,folder,clips[0].src),'utf8'),/&lt;script&gt;/);
+  assert.doesNotMatch(readFileSync(join(root,folder,clips[0].src),'utf8'),/<script>/);
+  assert.ok(JSON.parse(clips[0].attrs['data-props']).some(p=>p.type==='text'));
+  assert.ok(JSON.parse(clips[1].attrs['data-props']).some(p=>p.name==='颜色'));
+  await assert.rejects(coverPackaging(root,folder,[{kind:'image',src:'evil'}]),/Invalid/);
+  await assert.rejects(coverPackaging(root,folder,Array(13).fill({kind:'rect'})),/Invalid/);
+});
+
+
+test('confirming packaging never sharpens or replaces the locked quick-frame base', async () => {
+  const root=project();
+  const folder=await makeCover(root,{name:'locked',stage:{w:320,h:180},color:'#123456'});
+  const abs=join(root,folder);
+  const layers=await coverPackaging(root,folder,[{kind:'text',text:'保留原图'}]);
+  await changeProjectFilm(abs,value=>{value.tracks[0].clips[0].src='frame-1000-q.jpg';value.tracks.unshift({clips:layers});return {value};});
+  writeFileSync(join(abs,'frame-1000-q.jpg'),'original exact bytes');
+  const before=readFileSync(join(abs,'film.html'));
+  assert.deepEqual(await sharpenCovers(root,[folder]),[]);
+  assert.deepEqual(readFileSync(join(abs,'film.html')),before);
+  assert.equal(readFileSync(join(abs,'frame-1000-q.jpg'),'utf8'),'original exact bytes');
+});
+
+test('decoration-only cover confirmation preserves the original base bytes', async () => {
+ const root=project();const folder=await makeCover(root,{name:'decorated',stage:{w:320,h:180},color:'#123456'});const abs=join(root,folder);
+ await changeProjectFilm(abs,value=>{value.tracks[0].clips[0].src='frame-1000-q.jpg';value.tracks.unshift({clips:[{id:'cover-decoration-test',src:'../../assets/decoration.png',time:[0,1]}]});return {value};});
+ writeFileSync(join(abs,'frame-1000-q.jpg'),'original exact bytes');const before=readFileSync(join(abs,'film.html'));
+ assert.deepEqual(await sharpenCovers(root,[folder]),[]);assert.deepEqual(readFileSync(join(abs,'film.html')),before);assert.equal(readFileSync(join(abs,'frame-1000-q.jpg'),'utf8'),'original exact bytes');
 });

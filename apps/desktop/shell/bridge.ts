@@ -324,13 +324,15 @@ const asks = signal<HostAsk[]>([]);
 let answerAsk: (id: string, allow: boolean) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
-interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean }
-const developerOf = (prefs: AppPrefs) => ({ logs: prefs.developer === true, changes: prefs.changes !== false });
+interface AppPrefs { developer: boolean; changes: boolean; notify?: boolean; tokenUsage?: boolean; tokenRates?: { input: number | null; output: number | null; cached: number | null } | null }
+const developerOf = (prefs: AppPrefs) => ({ logs: prefs.developer === true, changes: prefs.changes !== false, tokenUsage: prefs.tokenUsage === true, tokenRates: prefs.tokenRates ?? null });
 const developer = {
   get: async () => developerOf(await native.prefs.get()),
-  set: (next: { logs?: boolean; changes?: boolean }) => native.prefs.set({
+  set: (next: { logs?: boolean; changes?: boolean; tokenUsage?: boolean; tokenRates?: AppPrefs['tokenRates'] }) => native.prefs.set({
     ...(typeof next.logs === 'boolean' ? { developer: next.logs } : {}),
     ...(typeof next.changes === 'boolean' ? { changes: next.changes } : {}),
+    ...(typeof next.tokenUsage === 'boolean' ? { tokenUsage: next.tokenUsage } : {}),
+    ...('tokenRates' in next ? { tokenRates: next.tokenRates } : {}),
   }),
   onChange: (listener: Listener<{ logs: boolean; changes: boolean }>) => native.prefs.onChange((prefs) => listener(developerOf(prefs))),
 };

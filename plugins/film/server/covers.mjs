@@ -1,4 +1,6 @@
 // @ts-check
+import { packagingLayers, packagingPage } from '../lib/cover-packaging.mjs';
+import { forget as forgetPersonEdits } from './person-edits.mjs';
 /**
  * A film's covers, the pictures a platform shows before it plays: each a film of one frame in a folder of its own under
  * `covers/`, its stage the platform's size, its files named from there (`../../assets/a.jpg`), so it opens in the editor
@@ -175,6 +177,7 @@ export function discardCover(root, folder) {
     if (selected) await rm(mainNote(root), { force: true });
     try {
       await recycle(abs, 'folder');
+      forgetPersonEdits(abs);
     } catch (error) {
       if (selected && existsSync(join(abs, FILM_FILE))) await writeAtomic(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
       throw error;
@@ -430,6 +433,7 @@ export async function makeCover(root, ask) {
     }
     const { doc, problems } = readFilm(film);
     if (!doc) throw new CoverFilmError(problems.join('\n'), 422);
+    forgetPersonEdits(abs);
     await writeFile(join(abs, FILM_FILE), filmHtml(film), { flag: 'wx' });
     return rel;
   } catch (e) {
@@ -493,6 +497,9 @@ export async function sharpenCovers(root, folders) {
     const { value } = readFilmFile(await readFile(file, 'utf8').catch(() => ''));
     if (!value) continue;
     const film = /** @type {FilmValue} */ (value);
+    // Packaging promises the exact existing base, including quick-frame bytes and crop.
+    // Do not replace it with a freshly rendered frame when the cover is confirmed.
+    if (film.tracks.some(t => t.clips.some(c => (c.id?.startsWith('cover-packaging-') || c.id?.startsWith('cover-decoration-'))))) continue;
     let any = false;
     for (const track of film.tracks) {
       for (const [i, clip] of track.clips.entries()) {
@@ -594,3 +601,26 @@ export async function coverAsFirstFrame(root, folder, video, size, codec) {
   }
 }
 
+
+
+/** Create independent editable foreground pages. The original cover document and picture are never written.
+ * @param {string} root @param {unknown} folder @param {unknown} layers
+ */
+export async function coverPackaging(root, folder, layers) {
+  const {abs} = coverFolder(root, folder);
+  const plan = packagingLayers(layers);
+  if (!plan.length) throw new CoverFilmError('Invalid cover packaging layers', 422);
+  const {value} = readFilmFile(await readFile(join(abs, FILM_FILE), 'utf8'));
+  if (!value) throw new CoverFilmError('The cover cannot be read', 422);
+  const stage = value.stage ?? {w:1080,h:1920};
+  const clips = [];
+  for (const [i, layer] of plan.entries()) {
+    const html = packagingPage(layer, stage);
+    const hash = createHash('sha256').update(html).digest('hex').slice(0,16);
+    const src = `packaging-${hash}.html`;
+    try { await writeFile(join(abs,src),html,{flag:'wx'}); }
+    catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error; }
+    clips.push({id:`cover-packaging-${i}-${hash}`,src,time:ONE,box:{x:layer.x*stage.w,y:layer.y*stage.h,w:Math.round(layer.w*stage.w),h:Math.round(layer.h*stage.h)},attrs:{'data-cover-layer-name':layer.kind==='text'?`文字：${layer.text.slice(0,24)}`:'装饰色块','data-props':JSON.stringify([...(layer.kind==='text'?[{at:'.element',name:'文字',type:'text'}]:[]),{var:'--ink',name:'颜色',type:'var'}])}});
+  }
+  return clips;
+}

@@ -111,6 +111,7 @@ interface AppBridge {
     deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
+    usage?(project: string, turnId: string): Promise<{ input: number; output: number; cached: number; requests: number; partial: boolean; reportedCost: number | null }>;
     log(project: string, turnId: string, since?: TurnLogAt): Promise<TurnLog | { same: true } | null>;
     reveal(project: string, turnId?: string): Promise<unknown>;
     /** a picture a message's reference points at, kept for its agent: .openfilm/refs/<turn>-<n>.jpg (its path in the project) */
@@ -154,7 +155,7 @@ interface AppBridge {
   developer: { get(): Promise<DeveloperPrefs>; onChange(listener: (prefs: DeveloperPrefs) => void): () => void };
 }
 
-export interface DeveloperPrefs { logs: boolean; changes: boolean }
+export interface DeveloperPrefs { logs: boolean; changes: boolean; tokenUsage?: boolean; tokenRates?: { input: number | null; output: number | null; cached: number | null } | null }
 
 /** One of OpenFilm's skills: the project's, the person's own, or official (openfilm/src/skills.mjs). */
 export interface SkillInfo {

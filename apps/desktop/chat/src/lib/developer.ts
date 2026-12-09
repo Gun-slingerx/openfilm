@@ -9,7 +9,7 @@ import { app, type DeveloperPrefs } from '../app-bridge';
 let prefs: DeveloperPrefs = { logs: false, changes: true };
 const listeners = new Set<() => void>();
 const set = (next: DeveloperPrefs) => {
-  if (next.logs === prefs.logs && next.changes === prefs.changes) return;
+  if (next.logs === prefs.logs && next.changes === prefs.changes && next.tokenUsage === prefs.tokenUsage && JSON.stringify(next.tokenRates) === JSON.stringify(prefs.tokenRates)) return;
   prefs = next;
   for (const listener of listeners) listener();
 };
@@ -37,3 +37,7 @@ export const ChatProjectContext = React.createContext<string | null>(null);
 
 /** Whether something waits for the person's answer now (a question, a permission, a spend): the status line says so. */
 export const WaitingContext = React.createContext(false);
+
+export function useTokenUsagePrefs(): DeveloperPrefs {
+  return React.useSyncExternalStore(subscribe, () => prefs, () => prefs);
+}

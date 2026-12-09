@@ -199,6 +199,7 @@ export const coversApi = {
   /** the page the frames are taken from opened ahead (sharp enough for a cover of `stage`), so the first is quick */
   warm: (projectId: string, stage: { w: number; h: number }) => covers<object>(projectId, 'covers/warm', { stage }),
   picture: (projectId: string, folder: string, ask: { picture: string } | { color: string }) => covers<{ clip: CoverClip }>(projectId, 'covers/picture', { folder, ...ask }),
+  packaging: (projectId: string, folder: string, layers: unknown) => covers<{clips: CoverClip[]}>(projectId, 'covers/packaging', {folder, layers}),
   look: (projectId: string, folder: string, look: string) => covers<{ clip: CoverClip }>(projectId, 'covers/look', { folder, look }),
   main: (projectId: string, folder: string) => covers<{ main: string }>(projectId, 'covers/main', { folder }),
   /** a cover put back as it was (its film.html then), or one made in a cancelled design taken away */

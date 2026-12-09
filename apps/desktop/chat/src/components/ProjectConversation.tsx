@@ -25,9 +25,10 @@ import {
 import { useT, useUiLocale } from '@/i18n';
 import { relativeTime, useMinuteTick } from '@/lib/relative-time';
 import { isPendingAssetId } from '@/lib/asset-lists';
+import { TurnUsage } from './TurnUsage';
 import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
-import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/developer';
+import { ChatProjectContext, useDeveloperMode, useShowChanges, useTokenUsagePrefs } from '@/lib/developer';
 import { isVideoAttachment } from '@/lib/composer-attachments';
 import { desktopBridge } from '@/lib/desktop-bridge';
 import { attachmentPlace } from '@/lib/attachment-place';
@@ -658,10 +659,11 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
         : null;
 
   const developer = useDeveloperMode();
+  const usagePrefs = useTokenUsagePrefs();
   const project = React.useContext(ChatProjectContext);
 
   return (
-    <div data-turn-footer="" className={`-mt-1.5 flex h-6 min-w-0 items-center gap-1.5 text-[11.5px] text-[var(--text-faint)] group-hover/reply:opacity-100 ${HOVER_LINE}`}>
+    <div data-turn-footer="" className={`-mt-1.5 flex min-h-6 flex-wrap min-w-0 items-center gap-1.5 text-[11.5px] text-[var(--text-faint)] group-hover/reply:opacity-100 ${usagePrefs.tokenUsage ? '' : HOVER_LINE}`}>
       {answer ? <CopyButton text={answer} /> : null}
       {/* developer mode (Settings → Developer): the turn as it happened, every event; while it runs, as it goes */}
       {developer && project && !isPendingAssetId(entry.assetId) ? <TurnLogButton project={project} turnId={entry.assetId} live={running} /> : null}
@@ -685,6 +687,7 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
       {entry.outcome === 'balance' && entry.balance?.url ? (
         <a href={entry.balance.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--text)]">{t('balance.manage')}</a>
       ) : null}
+      {usagePrefs.tokenUsage && project && !isPendingAssetId(entry.assetId) ? <TurnUsage project={project} turnId={entry.assetId} live={running} /> : null}
       {last && !running && entry.undoable ? <UndoButton entry={entry} /> : null}
     </div>
   );

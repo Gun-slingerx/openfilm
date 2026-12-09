@@ -388,6 +388,22 @@ function DeveloperSection() {
             description={t('settings.developer.changesHint')}
             control={prefs ? <SettingsSwitch checked={prefs.changes} label={t('settings.developer.changes')} onChange={(on) => change({ changes: on })} /> : null}
           />
+          <SettingsItem title="显示每轮 Token 与预估费用" description="显示整轮输入、输出用量（含内部多次调用），默认关闭。不影响模型执行或设置费用上限。"
+            control={prefs ? <SettingsSwitch checked={prefs.tokenUsage === true} label="显示每轮 Token 与预估费用" onChange={on => change({ tokenUsage: on })} /> : null} />
+          {prefs?.tokenUsage ? <div className="px-4 py-3 text-sm space-y-2">
+            <p>参考单价（美元 / 百万 Token）</p>
+            <p className="text-xs text-[var(--text-muted)]">优先显示服务返回费用。未返回时按以下统一单价估算；混用模型时请留意差异，不代表实际账单。</p>
+            {(['input', 'output', 'cached'] as const).map((key, i) => <label key={key} className="flex items-center justify-between gap-3">
+              {['输入（非缓存）', '输出', '缓存读取'][i]}
+              <input aria-label={['输入参考单价', '输出参考单价', '缓存参考单价'][i]} type="number" min="0" step="any" className="w-28 rounded border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1"
+                value={prefs.tokenRates?.[key] ?? ''} placeholder="未配置" onChange={event => {
+                  if (!event.target.value) { change({ tokenRates: { input: null, output: null, cached: null, ...prefs.tokenRates, [key]: null } }); return; }
+                  const value = Number(event.target.value);
+                  if (Number.isFinite(value) && value >= 0) change({ tokenRates: { input: null, output: null, cached: null, ...prefs.tokenRates, [key]: value } });
+                }} />
+            </label>)}
+            <p className="text-xs text-[var(--text-muted)]">未配置单价且服务未提供费用时，显示“费用暂不可估算”。输入 Token 包含缓存，不重复计费。</p>
+          </div> : null}
           <SettingsItem
             title={t('settings.developer.logs')}
             description={t('settings.developer.logsHint')}

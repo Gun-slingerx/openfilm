@@ -36,6 +36,6 @@ export { bringClip, clipFiles, fitTaken, saveClip, saveGroup } from '../server/s
 export { pageClipLook } from '../server/film.mjs';
 export { compoundFolder } from '../server/compound.mjs';
 export {
-  CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
+  coverPackaging, CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures,
   makeCover, restoreCover, setMainCover, sharpenCovers, warmCovers,
 } from '../server/covers.mjs';

@@ -80,7 +80,8 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('disable-quic');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
-app.setName(PRODUCT_NAME);
+// Keep the native keychain identity used by existing installations; branding must not orphan sealed service keys.
+app.setName(PRODUCT_NAME.replace(/^CutFlow/, 'OpenFilm'));
 /* Windows shows a notification only for the app ID the Start menu shortcut carries: the installer's appId (release.mjs) */
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
 app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME.replace(/^CutFlow/, 'OpenFilm')));
