@@ -61,7 +61,7 @@ export function programBin(dir, { node, cli, electron, platform = process.platfo
   }
   const asNode = electron ? 'ELECTRON_RUN_AS_NODE=1 ' : '';
   for (const [name, line] of [['node', `${asNode}exec ${sq(node)} "$@"`], ['openfilm', `${asNode}exec ${sq(node)} ${sq(cli)} "$@"`]]) {
-    writeFileSync(join(dir, name), `#!/bin/sh\n# written by OpenFilm Studio for the programs of plugins (changes are lost)\n${line}\n`);
+    writeFileSync(join(dir, name), `#!/bin/sh\n# written by CutFlow Studio for the programs of plugins (changes are lost)\n${line}\n`);
     chmodSync(join(dir, name), 0o755);
   }
   return dir;

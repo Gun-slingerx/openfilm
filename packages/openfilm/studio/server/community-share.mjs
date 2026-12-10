@@ -111,7 +111,7 @@ export async function accountKey() {
   return provider ? providerKey(provider, await readSettings())?.key ?? null : null;
 }
 
-export const signInFirst = () => new HttpError(409, 'Sign in to your OpenFilm account first: what you share is published under your name.', { code: 'sign-in' });
+export const signInFirst = () => new HttpError(409, 'Sign in to your CutFlow account first: what you share is published under your name.', { code: 'sign-in' });
 
 /**
  * One call to OpenFilm's service. Its refusals come back as they were said, with their code (`name_taken`,
@@ -128,17 +128,17 @@ export async function ask(method, path, { key, body, fetch: get = fetch, timeout
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
-    throw new HttpError(502, 'OpenFilm\'s service could not be reached. Check your connection and try again.', { code: 'network' });
+    throw new HttpError(502, 'CutFlow\'s service could not be reached. Check your connection and try again.', { code: 'network' });
   }
   const answer = await res.json().catch(() => null);
   if (res.ok) return answer;
-  if (res.status === 401) throw new HttpError(409, 'Your OpenFilm sign-in is no longer valid. Sign in again.', { code: 'sign-in' });
+  if (res.status === 401) throw new HttpError(409, 'Your CutFlow sign-in is no longer valid. Sign in again.', { code: 'sign-in' });
   const { error, message, ...more } = answer && typeof answer === 'object' ? answer : {};
   /* a service with no such route (one from before the Community was OpenFilm's own): not a failure to try again */
   if (res.status === 404 && typeof message === 'string' && /^Cannot (GET|POST|PUT|PATCH|DELETE) \/v1\//.test(message)) {
-    throw new HttpError(503, 'This OpenFilm service has no Community yet.', { code: 'unavailable' });
+    throw new HttpError(503, 'This CutFlow service has no Community yet.', { code: 'unavailable' });
   }
-  throw new HttpError(res.status >= 500 ? 502 : res.status, typeof message === 'string' ? message : `OpenFilm's service answered ${res.status}.`, { ...more, code: typeof error === 'string' ? error : 'failed' });
+  throw new HttpError(res.status >= 500 ? 502 : res.status, typeof message === 'string' ? message : `CutFlow's service answered ${res.status}.`, { ...more, code: typeof error === 'string' ? error : 'failed' });
 }
 
 /** @type {{ at: number, state: 'available' | 'unavailable' | 'offline' } | null} */
@@ -801,7 +801,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
     await Promise.all(Array.from({ length: Math.min(2, pending.length) }, async () => {
       for (let to = pending.shift(); to; to = pending.shift()) {
         const file = local.get(to.sha256);
-        if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this share.', { code: 'failed' });
+        if (!file) throw new HttpError(502, 'CutFlow\'s service asked for a file that is not part of this share.', { code: 'failed' });
         await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, get, (n) => { job.sent += n; });
       }
     }));
@@ -938,7 +938,7 @@ function readCodeRequest(raw) {
   else throw wrong('from: a folder of yours, or a repository on GitHub');
   /* what changed (the Community asks for it from the second version on), and the oldest OpenFilm it works in */
   const notes = text(r.notes, 1, 500);
-  if (r.minOpenFilm !== undefined && r.minOpenFilm !== null && r.minOpenFilm !== '' && (typeof r.minOpenFilm !== 'string' || !/^\d+\.\d+\.\d+$/.test(r.minOpenFilm))) throw wrong('minOpenFilm: a version of OpenFilm, as 0.5.0');
+  if (r.minOpenFilm !== undefined && r.minOpenFilm !== null && r.minOpenFilm !== '' && (typeof r.minOpenFilm !== 'string' || !/^\d+\.\d+\.\d+$/.test(r.minOpenFilm))) throw wrong('minOpenFilm: a version of CutFlow, as 0.5.0');
   const minOpenFilm = typeof r.minOpenFilm === 'string' && r.minOpenFilm ? r.minOpenFilm : null;
   /* `notes` always said, empty when nothing was written: the Community tells this OpenFilm from one before it was asked */
   return { language: /** @type {string} */ (r.language), kind: /** @type {typeof CODE_KINDS[number]} */ (r.kind), name: r.name, title, about, from, notes: notes ?? '', ...(minOpenFilm ? { minOpenFilm } : {}) };
@@ -1003,7 +1003,7 @@ async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
     await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
       for (let to = pending.shift(); to; to = pending.shift()) {
         const file = local.get(to.sha256);
-        if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this share.', { code: 'failed' });
+        if (!file) throw new HttpError(502, 'CutFlow\'s service asked for a file that is not part of this share.', { code: 'failed' });
         await put(to, { abs: file.abs }, get, (n) => { job.sent += n; onProgress(job); });
       }
     }));
@@ -1190,7 +1190,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
     job.total = uploads.reduce((n, u) => n + (local.get(u.sha256)?.bytes ?? 0), 0);
     for (const to of uploads) {
       const file = local.get(to.sha256);
-      if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this tutorial.', { code: 'failed' });
+      if (!file) throw new HttpError(502, 'CutFlow\'s service asked for a file that is not part of this tutorial.', { code: 'failed' });
       await put(to, { abs: file.abs }, get, (n) => { job.sent += n; });
     }
     job.state = 'handing';
@@ -1392,7 +1392,7 @@ async function squarePicture(abs) {
     const jpeg = await new Promise((resolve) => { execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 16 * MIB, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)); });
     if (jpeg instanceof Buffer && jpeg.length > 0 && jpeg.length <= 2 * MIB) return jpeg;
   }
-  throw new HttpError(422, 'That is not a picture OpenFilm can read.', { code: 'picture' });
+  throw new HttpError(422, 'That is not a picture CutFlow can read.', { code: 'picture' });
 }
 
 /**

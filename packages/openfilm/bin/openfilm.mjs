@@ -11,10 +11,10 @@ ${[
   ...(IN_APP ? [] : ['  openfilm open    [folder | url]      start or open a project; Studio shows it to the person']),
   '{actions}',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
-  '  openfilm publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in OpenFilm',
+  '  openfilm publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in CutFlow',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
-  ...(IN_APP ? [] : ['  openfilm update                      the newest OpenFilm; Studio starts again on it']),
-  '  openfilm doctor                      what this computer has for OpenFilm, to paste into an issue',
+  ...(IN_APP ? [] : ['  openfilm update                      the newest CutFlow; Studio starts again on it']),
+  '  openfilm doctor                      what this computer has for CutFlow, to paste into an issue',
 ].join('\n')}
 
   Run with no arguments for how to work here and the skills that say how; \`openfilm <command> --help\` for one command's options;
@@ -36,7 +36,7 @@ const COMMAND_HELP = {
   without  the project around the current folder, else the one opened last, else Studio's projects (where the
            person can start one). The current folder is never made a project: name it (.) for that.
 
-  Starts OpenFilm Studio if it is not running and prints its address. A Studio page already open, in any browser,
+  Starts CutFlow Studio if it is not running and prints its address. A Studio page already open, in any browser,
   switches to the project, and nothing more opens; otherwise open the address in your built-in browser, and if no
   page connects within 15 s, Studio opens the person's browser (OPENFILM_NO_BROWSER=1: never).`,
   skills: `openfilm skills
@@ -57,19 +57,19 @@ openfilm skill remove <name>
   Yours are kept in Skills/ beside the projects (~/Movies/OpenFilm/Skills on macOS; OPENFILM_SKILLS names another).`,
   update: `openfilm update
 
-  The newest OpenFilm from npm, and Studio started again on it once nothing is being exported or made; pages open on
+  The newest CutFlow from npm, and Studio started again on it once nothing is being exported or made; pages open on
   it come back on the new version. The desktop app's Studio updates with the app, a source checkout with git pull:
   each is said instead.`,
   doctor: `openfilm doctor
 
-  Checks what OpenFilm needs here and prints a report to paste into an issue: OpenFilm's and Node's versions, the
+  Checks what CutFlow needs here and prints a report to paste into an issue: CutFlow's and Node's versions, the
   system, which agent ran the command, Studio, ffmpeg, the browser films are drawn in and its graphics, the data and
   projects folders, how much the projects' .openfilm folders hold, npm, and the last errors in Studio's log. Paths under
   your home folder read ~; no keys, accounts or projects are in it. Exit status 1 when something needs fixing; the
   report says what.`,
 };
 
-/* `openfilm` alone: the system prompt (src/system-prompt.mjs) and OpenFilm's own skills, each in a line. `get` takes any options its verb has,
+/* `openfilm` alone: the system prompt (src/system-prompt.mjs) and CutFlow's own skills, each in a line. `get` takes any options its verb has,
    so it goes to Studio (studio/client.mjs) before the fixed options below are parsed. */
 const RAW = process.argv.slice(2);
 /* the command as the agent can type it here: the one that ran it when it says so (OPENFILM_RUN: the development
@@ -99,7 +99,7 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
 }
 /* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it */
 if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[0] === 'open');
-/* the words that are OpenFilm's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
+/* the words that are CutFlow's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
    render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
    word after its name its own */
 const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
@@ -118,7 +118,7 @@ if (ofPlugin != null) {
 } else if (RAW[0] === 'actions') {
   for (const line of await (await import('../src/action-cli.mjs')).actionsList(RUN)) console.log(line);
 } else if (RAW[0] === 'publish') {
-  /* it only checks: sharing is in OpenFilm (--help: src/publish-cli.mjs publishHelp) */
+  /* it only checks: sharing is in CutFlow (--help: src/publish-cli.mjs publishHelp) */
   const result = await (await import('../src/publish-cli.mjs')).publishCommand(RAW.slice(1), RUN);
   for (const line of result.lines) console.log(line);
   process.exitCode = result.ok ? 0 : result.usage ? 2 : 1;

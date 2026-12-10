@@ -46,7 +46,7 @@ function checkPart(part, where, openfilm, out) {
   if (!part || typeof part !== 'object' || Array.isArray(part)) { out.warnings.push(`${where}: is not an object, and is left out`); return; }
   const fields = /** @type {Record<string, unknown>} */ (part);
   const known = PLUGIN_STANDARD.properties ?? {};
-  for (const key of Object.keys(fields)) if (!(key in known)) out.warnings.push(`${where}.${key}: OpenFilm does not know it, and leaves it out`);
+  for (const key of Object.keys(fields)) if (!(key in known)) out.warnings.push(`${where}.${key}: CutFlow does not know it, and leaves it out`);
   for (const line of checkJson(fields, PLUGIN_STANDARD)) {
     const said = `${where}.${line}`;
     /* what it may reach is held to as it says: said wrong, it cannot be (its network permission; the service it brings,
@@ -60,7 +60,7 @@ function checkPart(part, where, openfilm, out) {
   }
   const least = /** @type {{ openfilm?: unknown } | undefined} */ (fields.engines)?.openfilm;
   const version = typeof least === 'string' ? /^>=\s*(.+)$/.exec(least)?.[1] : null;
-  if (version && isVersion(version) && !atLeast(openfilm, version)) out.errors.push(`${where}.engines.openfilm: it needs OpenFilm ${version} or later (this is ${openfilm})`);
+  if (version && isVersion(version) && !atLeast(openfilm, version)) out.errors.push(`${where}.engines.openfilm: it needs CutFlow ${version} or later (this is ${openfilm})`);
 }
 
 /**
@@ -106,7 +106,7 @@ function mcpProblems(folder, out) {
     if ('error' in json) { out.warnings.push(`${file}: it does not read (${json.error})`); continue; }
     const named = Object.keys(/** @type {{ mcpServers?: Record<string, unknown> }} */ (json.value)?.mcpServers ?? {});
     const kept = Object.keys(readMcpServers(folder) ?? {});
-    for (const name of named) if (!kept.includes(name)) out.warnings.push(`${file}: the server ${JSON.stringify(name)} is not one OpenFilm can run (a remote one at an https address, or a program), and is left out`);
+    for (const name of named) if (!kept.includes(name)) out.warnings.push(`${file}: the server ${JSON.stringify(name)} is not one CutFlow can run (a remote one at an https address, or a program), and is left out`);
   }
 }
 

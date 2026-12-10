@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>OpenFilm</title>
+<title>CutFlow</title>
 <style>
   :root { color-scheme: light dark; }
   html, body { height: 100%; margin: 0; }
@@ -18,9 +18,9 @@
 <body>
 <!-- Studio did not start, so there is no page to show: what went wrong, and where the log is (src/main.mjs) -->
 <main>
-  <h1>OpenFilm could not start its editor</h1>
+  <h1>CutFlow could not start its editor</h1>
   <p><code id="message"></code></p>
-  <p>Quit OpenFilm and open it again. If it happens again, the details are in the app's logs folder (studio.log).</p>
+  <p>Quit CutFlow and open it again. If it happens again, the details are in the app's logs folder (studio.log).</p>
 </main>
 <script>document.getElementById('message').textContent = new URLSearchParams(location.search).get('message') || '';</script>
 </body>

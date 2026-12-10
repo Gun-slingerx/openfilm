@@ -108,7 +108,7 @@ const AUTH = { authorization: 'Bearer {key}' };
  */
 async function addressOf(path, flag, ctx) {
   if (ctx.link) return ctx.link(path);
-  throw new Error(`--${flag}: Seedance at ${NAME} takes a ${flag === 'voice' ? 'recording' : 'clip'} only from a web address, and with your own key OpenFilm has nowhere to put your file for it. OpenFilm's own service gives it an address.`);
+  throw new Error(`--${flag}: Seedance at ${NAME} takes a ${flag === 'voice' ? 'recording' : 'clip'} only from a web address, and with your own key CutFlow has nowhere to put your file for it. CutFlow's own service gives it an address.`);
 }
 
 /**

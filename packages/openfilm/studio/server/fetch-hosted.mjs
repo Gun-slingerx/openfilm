@@ -97,22 +97,22 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
   try {
     const res = await get(`${service()}/v1/community/films/${film.owner}/${film.name}`, { redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
     if (res.status === 404) throw new FetchError('This film is no longer in the Community.', 404, 'access');
-    if (!res.ok) throw new FetchError(`OpenFilm's service answered ${res.status}.`, 502, 'network');
+    if (!res.ok) throw new FetchError(`CutFlow's service answered ${res.status}.`, 502, 'network');
     listed = (await res.json())?.film;
   } catch (e) {
     stopped();
     if (e instanceof FetchError) throw e;
-    throw new FetchError('OpenFilm\'s service could not be reached. Check your connection and try again.', 502, 'network');
+    throw new FetchError('CutFlow\'s service could not be reached. Check your connection and try again.', 502, 'network');
   }
   /** @type {{ path: string, bytes: number, sha256: string, url: string }[]} */
   const files = Array.isArray(listed?.files) ? listed.files : [];
   const well = files.length > 0 && files.length <= MAX_FILES && files.every((f) => filmPath(f?.path) && Number.isSafeInteger(f.bytes) && f.bytes > 0 && SHA256.test(String(f.sha256)) && /^https?:\/\//.test(String(f.url)))
     && new Set(files.map((f) => f.path.normalize('NFC').toLowerCase())).size === files.length;
-  if (!well) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
+  if (!well) throw new FetchError('What CutFlow\'s service answered is not a film.', 502, 'failed');
   /* a film is a project a person opens: a file of theirs an installed plugin opens (film.html for the edit), not only
      Studio's own state in its hidden folder */
   const opens = projectMarks().filter((mark) => !mark.startsWith('.'));
-  if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in OpenFilm: it is not an OpenFilm project.', 422, 'not-a-project');
+  if (!files.some((f) => opens.includes(f.path))) throw new FetchError('Nothing in it opens in CutFlow: it is not a CutFlow project.', 422, 'not-a-project');
   /* the files the Community's maintainers reviewed, and no others */
   if (film.manifest && manifestOf(files) !== film.manifest) throw new FetchError('This film is not the one the Community lists. It was not opened.', 502, 'failed');
   /* its render is not fetched: the film plays and renders again in the project, and it is up to a gigabyte more to wait for */
@@ -131,7 +131,7 @@ export async function fetchHostedProject(film, { library, onProgress = () => {},
         stopped();
         /* a film shared before Studio's folder in a project was `.openfilm` keeps what it holds there in `.film`: put where Studio reads it now */
         const to = join(folder, ...file.path.replace(/^\.film\//, `${PROJECT_DIR}/`).split('/'));
-        if (!to.startsWith(folder + sep)) throw new FetchError('What OpenFilm\'s service answered is not a film.', 502, 'failed');
+        if (!to.startsWith(folder + sep)) throw new FetchError('What CutFlow\'s service answered is not a film.', 502, 'failed');
         await mkdir(dirname(to), { recursive: true });
         const res = await get(file.url, { signal: signal ?? null });
         if (!res.ok || !res.body) throw new FetchError(`A file of the film could not be fetched (${res.status}).`, 502, 'network');

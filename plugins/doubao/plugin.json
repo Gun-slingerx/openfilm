@@ -13,8 +13,8 @@
     "dev.openfilm": {
       "order": 115,
       "title": {
-        "en": "Volcengine",
-        "zh-CN": "火山引擎",
+        "en": "Doubao Speech",
+        "zh-CN": "豆包语音",
         "ja": "Doubao",
         "ko": "Doubao",
         "es": "Doubao"
@@ -86,12 +86,11 @@
           ]
         },
         "links": {
-          "keys": "https://console.volcengine.com/speech/app",
+          "keys": "https://console.volcengine.com/speech/new/setting/apikeys",
           "billing": "https://console.volcengine.com/finance/overview/",
           "pricing": "https://docs.volcengine.com/docs/doubao-voice/billing-instructions"
         },
-        "site": "volcengine.com",
-        "group": "volcengine"
+        "site": "volcengine.com"
       }
     }
   }

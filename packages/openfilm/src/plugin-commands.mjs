@@ -46,7 +46,7 @@ export function pluginCommand(words, { cwd = '.', home, plugins = pluginsDir(), 
   if (off) return { status: 1, error: `The ${plugin.name} ${plugin.kind} is off: the person turns it on under Mine in Community (the button beside the chat's "+").` };
   /* one OpenFilm withdrew runs nothing, wherever a copy of it is (src/skills.mjs revocationOf) */
   const withdrawn = plugin.source === 'own' ? null : revocationOf(/** @type {import('./skills.mjs').Skill} */ (/** @type {unknown} */ (plugin)));
-  if (withdrawn) return { status: 1, error: `OpenFilm withdrew the ${plugin.name} ${plugin.kind} (${withdrawn.reason})${withdrawn.note ? `: ${withdrawn.note}` : ''}. It does not run.` };
+  if (withdrawn) return { status: 1, error: `CutFlow withdrew the ${plugin.name} ${plugin.kind} (${withdrawn.reason})${withdrawn.note ? `: ${withdrawn.note}` : ''}. It does not run.` };
   /* a project's own runs nothing until the person allows it in that project, as it is now (src/skills.mjs projectSkillAllowed) */
   if (plugin.source === 'project' && !projectSkillAllowed(plugin, project, home)) {
     return { status: 1, error: `The ${plugin.name} ${plugin.kind} comes with this project and is not allowed yet: the person allows it in the project, under Mine in Community (the button beside the chat's "+").` };

@@ -830,7 +830,7 @@
       "lasso": "套索",
       "markedHint": "选中或标注的地方要怎么改，例如：换成一把红色的伞",
       "more": "更多",
-      "noModel": "你连接的服务都不支持局部重绘：请连接 OpenAI，或用 OpenFilm 的 GPT Image。",
+      "noModel": "你连接的服务都不支持局部重绘：请连接 OpenAI，或用 CutFlow 的 GPT Image。",
       "pin": "编号标记",
       "pinHint": "按编号说要怎么改，例如：1 换成红色的伞；2 这里加一只猫",
       "rect": "框选",

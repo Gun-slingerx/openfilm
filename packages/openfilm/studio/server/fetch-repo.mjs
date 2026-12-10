@@ -275,7 +275,7 @@ export async function fetchProject(source, { library, onProgress = () => {}, sig
     const place = folder.length ? `“${folder.join('/')}”` : 'that repository';
     const named = marks.filter((mark) => !mark.startsWith('.'));
     return skill ? new FetchError(`There is no ${SKILL_FILE} or plugin.json in ${place}: it is not a skill or a plugin.`, 422, 'no-skill')
-      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file OpenFilm opens'} in ${place}: it is not an OpenFilm project.`, 422, 'not-a-project');
+      : new FetchError(`There is no ${named.length ? named.join(' or ') : 'file CutFlow opens'} in ${place}: it is not a CutFlow project.`, 422, 'not-a-project');
   };
   const tooBig = () => new FetchError(`It is bigger than ${Math.max(1, Math.round(maxBytes / 1024 / 1024))} MB, so it was stopped.`, 413, 'too-big');
   /** @type {FetchProgress} */

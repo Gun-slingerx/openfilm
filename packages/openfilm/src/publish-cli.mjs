@@ -67,7 +67,7 @@ function repeatsIn(folder) {
     try { text = readFileSync(join(folder, file), 'utf8'); } catch { return []; }
     return repeatsOfOwn(text).map(({ skill, runs }) => ({
       severity: /** @type {const} */ ('low'), rule: 'repeats-openfilm-skill', file,
-      quote: `says again what OpenFilm's \`${skill}\` skill says (${runs.length} passages, "${runs[0]}…"): require \`${skill}\` in openfilm.json and say only what this adds`,
+      quote: `says again what CutFlow's \`${skill}\` skill says (${runs.length} passages, "${runs[0]}…"): require \`${skill}\` in openfilm.json and say only what this adds`,
     }));
   });
 }
@@ -92,7 +92,7 @@ export const publishHelp = (run) => `${run} publish [folder]
   folder   a plugin's folder (its plugin.json) or a skill's (its SKILL.md); without, the current folder
   Reads it as the Community's checks will, running nothing in it: what it is and may reach, what it is missing, what
   the scan finds. Ready when nothing high is found and nothing required is missing. It shares nothing: share it from
-  OpenFilm's Community (Publish), where its reviewers read it before it is listed.
+  CutFlow's Community (Publish), where its reviewers read it before it is listed.
 
   Exit status: 0 ready, 1 not ready (the output says why), 2 a wrong command.`;
 
@@ -104,7 +104,7 @@ export async function publishCommand(args, run) {
   const wrongly = (/** @type {string} */ problem) => ({ ok: false, usage: true, lines: [`${run} publish: ${problem}. \`${run} publish --help\` says what it takes.`] });
   if (args.includes('--help') || args.includes('-h')) return { ok: true, lines: [publishHelp(run)] };
   /* it only checks: sharing is the person's, in OpenFilm */
-  if (args.includes('--share')) return wrongly('it only checks; share it from OpenFilm\'s Community (Publish)');
+  if (args.includes('--share')) return wrongly('it only checks; share it from CutFlow\'s Community (Publish)');
   const option = args.find((a) => a.startsWith('-'));
   if (option) return wrongly(`${option} is not one of its options`);
   if (args.length > 1) return wrongly(`it reads one folder, and was given ${args.length} (${args.join(', ')})`);
@@ -127,6 +127,6 @@ export async function publishCommand(args, run) {
     lines.push('', 'Not ready: fix what is above, then run this again. The Community\'s checks would ask for the same.');
     return { ok: false, lines };
   }
-  lines.push('', `Ready. Share it from OpenFilm's Community (Publish): it is shared under the licence its files give, MIT when they give none, and the Community's reviewers read it before it is listed. ${COMMUNITY_GUIDE}`);
+  lines.push('', `Ready. Share it from CutFlow's Community (Publish): it is shared under the licence its files give, MIT when they give none, and the Community's reviewers read it before it is listed. ${COMMUNITY_GUIDE}`);
   return { ok: true, lines };
 }

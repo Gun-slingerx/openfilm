@@ -143,7 +143,7 @@ export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
  * The services Settings › Services shows first, in this order: OpenFilm's own, then the third-party ones that come with
  * OpenFilm (lib/models COMES_WITH, their plugins' `comesWith`). Every other waits behind "N more" there.
  */
-export const RECOMMENDED_PROVIDERS = ['openfilm', 'openai', 'google', 'elevenlabs'];
+export const RECOMMENDED_PROVIDERS = ['openfilm', 'doubao', 'volcengine', 'openai', 'google', 'elevenlabs'];
 
 /**
  * The providers in the order Services lists them: the connected ones first, then the others; within each, the

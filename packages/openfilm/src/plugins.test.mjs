@@ -29,7 +29,7 @@ test('one OpenFilm comes with is only turned off, never removed (the plugins got
   const h = home();
   const state = (id) => { const p = pluginStates(h).find((x) => x.id === id); return [p.installed, p.on, p.builtIn]; };
   for (const id of ['cut', 'canvas', 'browser']) assert.deepEqual(state(id), [true, true, true], id);
-  assert.throws(() => removePlugin('cut', h), /comes with OpenFilm/);
+  assert.throws(() => removePlugin('cut', h), /comes with CutFlow/);
   setPluginOn('cut', false, h);
   assert.deepEqual(state('cut'), [true, false, true]);
   assert.throws(() => removePlugin('colour', h), /no plugin/);
@@ -65,7 +65,7 @@ test('an agent is given the skills the plugins on bring and require, each after 
   setPluginOn('cut', false, h);
   assert.deepEqual(names(), ['media', 'canvas']);
   assert.doesNotMatch(promptSkills(h), /^- `film`/m);
-  assert.equal(pluginsOffLine(h).startsWith('OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): cut (the film itself and its timeline'), true);
+  assert.equal(pluginsOffLine(h).startsWith('CutFlow plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): cut (the film itself and its timeline'), true);
   /* every plugin off: a plain agent in a folder with the person, given no skill of OpenFilm's own, told what to turn on */
   setPluginOn('canvas', false, h);
   assert.deepEqual(names(), []);

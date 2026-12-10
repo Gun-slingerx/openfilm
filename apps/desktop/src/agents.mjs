@@ -200,7 +200,7 @@ export function agentInstructions(command = null) {
     ? `That path is this app's own \`openfilm\`: run every CutFlow command by it, also where a skill says \`openfilm\`,
 as your shell may find another one first.`
     : 'The `openfilm` on your PATH is this app\'s own.';
-  return `You are working inside OpenFilm, a desktop app where a person and agents work in one folder, with Studio open
+  return `You are working inside CutFlow, a desktop app where a person and agents work in one folder, with Studio open
 beside this chat on the project in your working directory. Before you do anything, run \`${command ?? 'openfilm'}\` with no arguments and follow
 what it prints: how to work here, and the skills that say how each kind of work is done. ${which}`;
 }

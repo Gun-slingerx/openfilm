@@ -186,7 +186,7 @@ await builder.build({
     },
     appId,
     /* openfilm:// links: a page of openfilm.dev opens the app on what it names (src/deep-links.mjs) */
-    protocols: [{ name: 'OpenFilm', schemes: ['openfilm'] }],
+    protocols: [{ name: NAME, schemes: ['openfilm'] }],
     productName: NAME,
     copyright: 'Copyright © 2026 OpenFilm',
     electronVersion,
@@ -314,7 +314,7 @@ async function windowsResources(context) {
   info.setProductVersion(major, minor, patch, 0, 1033);
   info.setStringValues({ lang: 1033, codepage: 1200 }, {
     ProductName: NAME, FileDescription: NAME, CompanyName: 'OpenFilm', OriginalFilename: `${NAME}.exe`,
-    InternalName: 'OpenFilm', LegalCopyright: 'Copyright © 2026 OpenFilm', FileVersion: pkg.version, ProductVersion: pkg.version,
+    InternalName: NAME, LegalCopyright: 'Copyright © 2026 OpenFilm', FileVersion: pkg.version, ProductVersion: pkg.version,
   });
   info.outputToResourceEntries(res.entries);
   res.outputResource(exe);

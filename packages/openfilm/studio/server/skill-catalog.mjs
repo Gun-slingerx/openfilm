@@ -162,7 +162,7 @@ export function indexEntries(index) {
  */
 async function downloadHosted(e, dir, { signal, get }) {
   const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`OpenFilm's service answered ${res.status} for ${e.owner}/${e.name}.`);
+  if (!res.ok) throw new Error(`CutFlow's service answered ${res.status} for ${e.owner}/${e.name}.`);
   const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
   /** @param {CatalogFile} file */
   const take = async (file) => {
@@ -208,7 +208,7 @@ export function communitySources(/** @type {string} */ home = sharedHome()) {
 export function setCommunitySources(list, home = sharedHome()) {
   const bad = list.find((a) => typeof a !== 'string' || !SOURCE_ADDRESS.test(a));
   if (bad !== undefined) throw new Error(`Not an index address: ${String(bad)} (an https address, or a file on this computer).`);
-  if (list.some((a) => a.replace(/\/+$/, '') === `${communityService()}/v1/community/index`)) throw new Error('OpenFilm\'s own community is always read.');
+  if (list.some((a) => a.replace(/\/+$/, '') === `${communityService()}/v1/community/index`)) throw new Error('CutFlow\'s own community is always read.');
   setSharedPref('communitySources', [...new Set(list)].slice(0, 10), home);
 }
 /** Where each listed skill came from, by uid: the other index's address (none: OpenFilm's own). @param {Catalog | null} [catalog] */
@@ -329,7 +329,7 @@ async function refresh({ signal, hosts, get }) {
   await rename(withdrawn, join(catalogDir(), REVOKED_FILE));
   /* what OpenFilm trusts (src/skills.mjs pluginTrusted: one installed runs from the start), as its index carries it
      signed with OpenFilm's key (src/trust.mjs): a list not signed so is not taken, and one older than the list taken
-     before leaves that one as it was, so an old list sent again cannot trust again a plugin OpenFilm no longer trusts */
+     before leaves that one as it was, so an old list sent again cannot trust again a plugin CutFlow no longer trusts */
   const trustKept = readTrustSigned();
   const signed = trustedSigned(/** @type {any} */ (index).trustedSigned, { after: trustKept?.at ?? null });
   const stale = !signed && trustKept && trustedSigned(/** @type {any} */ (index).trustedSigned);
@@ -449,7 +449,7 @@ export async function installSkill(uid) {
   if (readCatalog()?.incomplete?.includes(uid)) throw Object.assign(new Error('This skill could not be refreshed. Try Discover again before installing it.'), { status: 503 });
   const from = catalogSkills().find((k) => k.uid === uid);
   if (!from) throw Object.assign(new Error('Discover has no such skill: read the index again.'), { status: 404 });
-  if (!openFilmMeets(from.entry.minOpenFilm)) throw Object.assign(new Error(`This version needs OpenFilm ${from.entry.minOpenFilm} or later: update OpenFilm first.`), { status: 409, needsOpenFilm: from.entry.minOpenFilm });
+  if (!openFilmMeets(from.entry.minOpenFilm)) throw Object.assign(new Error(`This version needs CutFlow ${from.entry.minOpenFilm} or later: update CutFlow first.`), { status: 409, needsOpenFilm: from.entry.minOpenFilm });
   /* checked by the one standard before it is put in place (src/plugin-check.mjs) */
   assertInstallable(from.folder, uid);
   const dir = officialSkillsDir();
@@ -552,18 +552,18 @@ export async function rollbackSkill(uid, version, { get = fetch, hosts } = {}) {
     if (kept) await cp(kept, staging, { recursive: true });
     else {
       const entry = (readCatalog()?.listed ?? readCatalog()?.entries ?? []).find((e) => uidOf(e) === uid);
-      if (!entry || entry.from) throw Object.assign(new Error('Only versions OpenFilm\'s Community keeps can be put back.'), { status: 404 });
+      if (!entry || entry.from) throw Object.assign(new Error('Only versions CutFlow\'s Community keeps can be put back.'), { status: 404 });
       const { versions } = await skillVersions(uid, { get });
       const asked = versions.find((v) => v.version === version);
       if (!asked) throw Object.assign(new Error(`The Community keeps no version ${version} of it.`), { status: 404 });
-      if (!asked.meets) throw Object.assign(new Error(`Version ${version} needs OpenFilm ${asked.minOpenFilm} or later.`), { status: 409 });
+      if (!asked.meets) throw Object.assign(new Error(`Version ${version} needs CutFlow ${asked.minOpenFilm} or later.`), { status: 409 });
       await mkdir(staging, { recursive: true });
       if (entry.via === 'openfilm') {
         const res = await get(`${communityService()}/v1/community/skills/${entry.owner}/${entry.name}?version=${encodeURIComponent(version)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
-        if (!res.ok) throw Object.assign(new Error(`OpenFilm's service has no version ${version} of it (${res.status}).`), { status: 404 });
+        if (!res.ok) throw Object.assign(new Error(`CutFlow's service has no version ${version} of it (${res.status}).`), { status: 404 });
         const served = /** @type {{ skill?: { files?: Array<{ path: string, bytes: number, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
         const files = served.map((f) => ({ path: f.path, size: f.bytes, sha256: f.sha256 }));
-        if (!manifestFiles(files)) throw new Error('OpenFilm\'s service named files no skill holds.');
+        if (!manifestFiles(files)) throw new Error('CutFlow\'s service named files no skill holds.');
         for (const file of served) {
           const got = await get(file.url, { signal: AbortSignal.timeout(60_000) });
           const bytes = Buffer.from(await got.arrayBuffer());

@@ -141,7 +141,7 @@ function length(/** @type {{ seconds?: [number, number], only?: number[] }} */ s
 async function addressOf(path, flag, spec, ctx) {
   if (ctx.link) return ctx.link(path);
   if (spec.inline) return dataUri(path, ctx);
-  throw new Error(`--${flag}: ${spec.name} at OpenRouter takes a ${flag === 'voice' ? 'recording' : 'clip'} only from a web address, and with your own key OpenFilm has nowhere to put your file for it, so this can't be done here. fal takes it straight from the project, and OpenFilm's own service gives it an address. Anyone who needs it with their own key can add their own storage in providers/openrouter.mjs, for themselves or in a pull request.`);
+  throw new Error(`--${flag}: ${spec.name} at OpenRouter takes a ${flag === 'voice' ? 'recording' : 'clip'} only from a web address, and with your own key CutFlow has nowhere to put your file for it, so this can't be done here. fal takes it straight from the project, and CutFlow's own service gives it an address. Anyone who needs it with their own key can add their own storage in providers/openrouter.mjs, for themselves or in a pull request.`);
 }
 
 /** What OpenRouter reported a run cost, when it did. */
@@ -310,7 +310,7 @@ async function video(args, ctx) {
     const bytes = await ctx.read(src);
     if (bytes.byteLength <= HEYGEN_INLINE_IMAGE_MAX_BYTES) return `data:${mimeOf(src)};base64,${Buffer.from(bytes).toString('base64')}`;
     if (ctx.link) return ctx.link(src);
-    throw new Error(`HeyGen limits inline images to 5 MB. Use a smaller copy of ${src} or use OpenFilm's service to send it as a temporary link.`);
+    throw new Error(`HeyGen limits inline images to 5 MB. Use a smaller copy of ${src} or use CutFlow's service to send it as a temporary link.`);
   };
   const frame = async (/** @type {string} */ src, /** @type {'first_frame' | 'last_frame'} */ type) => ({ type: 'image_url', image_url: { url: await imageUrl(src) }, frame_type: type });
   const frames = fromRefs ? [] : [...(first ? [await frame(first, 'first_frame')] : []), ...(last ? [await frame(last, 'last_frame')] : [])];

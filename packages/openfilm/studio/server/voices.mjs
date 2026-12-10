@@ -32,7 +32,7 @@ const clean = (/** @type {unknown} */ value, max = 80) => typeof value === 'stri
 /** OpenFilm's service, signed in or not. */
 const service = () => {
   const provider = listProviders().find((p) => p.id === 'openfilm');
-  if (!provider) throw new HttpError(503, 'OpenFilm\'s service is not available in this build.');
+  if (!provider) throw new HttpError(503, 'CutFlow\'s service is not available in this build.');
   return provider;
 };
 
@@ -40,7 +40,7 @@ const service = () => {
 async function connection() {
   const provider = service();
   const key = providerKey(provider, await readSettings())?.key;
-  if (!key) throw new HttpError(409, 'Sign in to OpenFilm in Settings → Services first: your voices are made and spoken by OpenFilm\'s service.');
+  if (!key) throw new HttpError(409, 'Sign in to CutFlow in Settings → Services first: your voices are made and spoken by CutFlow\'s service.');
   return { provider, key };
 }
 
@@ -79,7 +79,7 @@ async function catalog() {
   if (connected) await forgetPending().catch(() => {});
   const offered = await engines();
   return { voices: voiceAssets().map((v) => shown(v, connected)),
-    services: [{ id: 'openfilm', name: 'OpenFilm', connected, models: [], clone: offered.length > 0, sync: false, import: false,
+    services: [{ id: 'openfilm', name: 'CutFlow', connected, models: [], clone: offered.length > 0, sync: false, import: false,
       minSeconds: 5, maxSeconds: 180, engines: offered, consoleUrl: service().keysUrl }] };
 }
 
@@ -145,7 +145,7 @@ async function sample(/** @type {any} */ body) {
 
 /** A voice is ready while its recording is here. @param {VoiceAsset} asset */
 async function refresh(asset) {
-  if (asset.provider !== 'openfilm') throw new HttpError(409, 'Voices are made with OpenFilm\'s service now. Make this one again from its recording.');
+  if (asset.provider !== 'openfilm') throw new HttpError(409, 'Voices are made with CutFlow\'s service now. Make this one again from its recording.');
   asset.status = existsSync(join(voiceFolder(asset.uid), 'sample.wav')) ? 'ready' : 'failed';
   await keepVoice(asset);
   return asset;
@@ -156,8 +156,8 @@ export async function privateVoiceForSpeech(/** @type {string} */ alias, /** @ty
   const uid = alias.slice(3);
   const asset = voiceAssets().find((v) => v.uid === uid);
   if (!asset) throw new Error('This private voice no longer exists. Choose another voice in the library.');
-  if (asset.provider !== 'openfilm') throw new Error('Voices are made with OpenFilm\'s service now. Make this one again from its recording in My voices.');
-  if (!providerKey(service(), settings ?? await readSettings())?.key) throw new Error('Sign in to OpenFilm in Settings → Services to use this voice.');
+  if (asset.provider !== 'openfilm') throw new Error('Voices are made with CutFlow\'s service now. Make this one again from its recording in My voices.');
+  if (!providerKey(service(), settings ?? await readSettings())?.key) throw new Error('Sign in to CutFlow in Settings → Services to use this voice.');
   if (asset.status !== 'ready') throw new Error('This private voice is not ready. Make it again in My voices.');
   return asset;
 }
@@ -167,13 +167,13 @@ export async function voicesRoute(req, res, parts) {
   if (!parts.length && req.method === 'GET') return json(res, 200, await catalog());
   if (!parts.length && req.method === 'POST') {
     const body = await readJson(req, 29 << 20);
-    if (clean(body.provider) && clean(body.provider) !== 'openfilm') throw new HttpError(400, 'Voices are cloned with OpenFilm\'s service only.');
+    if (clean(body.provider) && clean(body.provider) !== 'openfilm') throw new HttpError(400, 'Voices are cloned with CutFlow\'s service only.');
     await connection();
     const name = clean(body.name);
     if (!name || body.consent !== true) throw new HttpError(400, 'Name the voice and confirm you have permission to create and use it.');
     const language = clean(body.language, 20) || 'zh';
     const engine = (await engines()).find((e) => e.id === (clean(body.engine) || 'inworld'));
-    if (!engine) throw new HttpError(400, 'OpenFilm does not clone voices with this engine now. Choose another.');
+    if (!engine) throw new HttpError(400, 'CutFlow does not clone voices with this engine now. Choose another.');
     const audio = await sample(body);
     const asset = await newVoice({ provider: 'openfilm', voiceId: '', connection: 'openfilm', name, language, status: 'creating', models: engine.models,
       kind: 'clone', consentAt: Date.now(), engine: engine.id });

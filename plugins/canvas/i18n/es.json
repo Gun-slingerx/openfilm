@@ -830,7 +830,7 @@
       "lasso": "Lazo",
       "markedHint": "Qué hacer donde marcaste, p. ej. un paraguas rojo",
       "more": "Más",
-      "noModel": "Ninguno de tus servicios redibuja parte de una imagen: conecta OpenAI o usa GPT Image de OpenFilm.",
+      "noModel": "Ninguno de tus servicios redibuja parte de una imagen: conecta OpenAI o usa GPT Image de CutFlow.",
       "pin": "Marca numerada",
       "pinHint": "Di qué pasa con cada número, p. ej. 1 un paraguas rojo; 2 añade un gato aquí",
       "rect": "Selección rectangular",

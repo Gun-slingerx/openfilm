@@ -31,7 +31,6 @@ const SITES = /** @type {Record<string, string>} */ ({
   openrouter: 'openrouter.ai', fal: 'fal.ai', groq: 'groq.com', mimo: 'platform.xiaomimimo.com', dashscope: 'alibabacloud.com', doubao: 'volcengine.com',
   volcengine: 'volcengine.com', pexels: 'pexels.com', pixabay: 'pixabay.com', brave: 'brave.com/search/api', tavily: 'tavily.com', keenable: 'keenable.ai',
 });
-const GROUPS = /** @type {Record<string, string>} */ ({ doubao: 'volcengine' });
 const COMES_WITH = new Set(['openai', 'google', 'elevenlabs']);
 
 /** Each language's words, as Studio has them. */
@@ -80,7 +79,7 @@ export function manifestOf(p, order, has, words) {
   const summary = own.summary ?? Object.fromEntries(LANGUAGES.map((lang) => [lang, words[lang]?.settings?.providers?.about?.[p.id] ?? words.en.settings.providers.about[p.id]]));
   const was = own.service ?? {};
   const site = 'site' in was ? was.site : SITES[p.id];
-  const group = 'group' in was ? was.group : GROUPS[p.id];
+  const group = 'group' in was ? was.group : undefined;
   const comesWith = 'comesWith' in was ? was.comesWith : COMES_WITH.has(p.id) || undefined;
   return {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',

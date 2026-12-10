@@ -23,7 +23,7 @@ import { service as defined } from './door.mjs';
  * @typedef {import('./contract.mjs').Verb} Verb
  */
 
-const NAME = 'OpenFilm';
+const NAME = 'CutFlow';
 /**
  * How often a run that is still going is asked about, at most (tests make it short): first soon after it began, as
  * most runs (a voice found, a line spoken) are done in a second, then less and less often.
@@ -222,7 +222,7 @@ const definition = {
   name: NAME,
   env: 'OPENFILM_API_KEY',
   /* its key goes to OpenFilm's service only: openfilm.dev, or the one OPENFILM_API_URL names (a local one, for developing it) */
-  key: { hosts: ['openfilm.dev'], urls: ['OPENFILM_API_URL'], valid: '^ofk_', invalid: 'An OpenFilm key starts with ofk_: connect OpenFilm in Settings → Services instead.' },
+  key: { hosts: ['openfilm.dev'], urls: ['OPENFILM_API_URL'], valid: '^ofk_', invalid: 'A CutFlow key starts with ofk_: connect CutFlow in Settings → Services instead.' },
   keysUrl: ACCOUNT,
   billingUrl: ACCOUNT,
   signIn: { page: `${ACCOUNT}/connect`, token: `${SITE}/api/connect/token`, revoke: `${SITE}/api/connect/revoke` },
@@ -317,7 +317,7 @@ const definition = {
         if (res.status === 202) {
           const progress = await res.clone().json().catch(() => null);
           if (progress?.status === 'reconciliation' || progress?.phase === 'reconciliation') {
-            throw new Error(`OpenFilm could not confirm the supplier's result. Keep request ${runKey} to recover it later.`);
+            throw new Error(`CutFlow could not confirm the supplier's result. Keep request ${runKey} to recover it later.`);
           }
         }
         if (Date.now() > until) throw new Error(`${NAME} has not delivered this after ${Math.round(polling.most / 60_000)} minutes. It may already be complete and charged. Keep request ${runKey} to recover it; do not start a new generation just to fetch its result.`);

@@ -221,7 +221,7 @@ async function video(args, ctx, send) {
   /* a picture goes to Inworld as a web address only */
   const address = async (/** @type {string} */ src, /** @type {string} */ flag) => {
     if (ctx.link) return ctx.link(src);
-    throw new Error(`--${flag}: ${NAME} takes a picture only from a web address, and with your own key OpenFilm has nowhere to put your file for it, so here ${spec.name} makes clips from the prompt alone. OpenFilm's own service gives it an address.`);
+    throw new Error(`--${flag}: ${NAME} takes a picture only from a web address, and with your own key CutFlow has nowhere to put your file for it, so here ${spec.name} makes clips from the prompt alone. CutFlow's own service gives it an address.`);
   };
   const frames = [
     ...(first ? [{ type: 'image_url', image_url: { url: await address(first, 'first-frame') }, frame_type: 'first_frame' }] : []),

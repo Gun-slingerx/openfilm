@@ -46,7 +46,7 @@ const definition = {
     const base = serviceUrl('PIXABAY', 'https://pixabay.com');
     /* a key it does not take is a 400, said like any refused key */
     const res = await call(NAME, `${base}/api/${videos ? 'videos/' : ''}?${query}`, {}, ctx).catch((e) => {
-      throw /Invalid or missing API key/i.test(e.message) ? new Error(`${NAME} did not accept your key. Check it in Studio: Settings (the OpenFilm logo at the top left) → Services.`) : e;
+      throw /Invalid or missing API key/i.test(e.message) ? new Error(`${NAME} did not accept your key. Check it in Studio: Settings (the CutFlow logo at the top left) → Services.`) : e;
     });
     const body = /** @type {any} */ (await res.json());
     if (videos) {

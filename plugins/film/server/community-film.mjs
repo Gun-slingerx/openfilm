@@ -402,14 +402,14 @@ export async function startFilmShare(root, raw, { fetch: get = fetch, poster, du
     await Promise.all(Array.from({ length: Math.min(3, pending.length) }, async () => {
       for (let to = pending.shift(); to; to = pending.shift()) {
         const file = local.get(to.sha256);
-        if (!file) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+        if (!file) throw new HttpError(502, 'CutFlow\'s service asked for a file that is not part of this film.', { code: 'failed' });
         await put(to, file.data ? { bytes: file.data } : { abs: file.abs }, get, (n) => { job.sent += n; });
       }
     }));
     /* large files in parts: a part that breaks off is sent again alone, then the whole said done */
     for (const large of multipart) {
       const file = local.get(large.sha256);
-      if (!file?.abs) throw new HttpError(502, 'OpenFilm\'s service asked for a file that is not part of this film.', { code: 'failed' });
+      if (!file?.abs) throw new HttpError(502, 'CutFlow\'s service asked for a file that is not part of this film.', { code: 'failed' });
       const abs = file.abs;
       /** @type {{ n: number, etag: string }[]} */
       const done = [];

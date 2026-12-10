@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "openrouter",
-  "description": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and OpenFilm has nowhere to put your files. Use fal or OpenFilm's service for those.",
+  "description": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and CutFlow has nowhere to put your files. Use fal or CutFlow's service for those.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -20,11 +20,11 @@
         "es": "OpenRouter"
       },
       "summary": {
-        "en": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and OpenFilm has nowhere to put your files. Use fal or OpenFilm's service for those.",
-        "zh-CN": "一个 key 用上多家的模型：来自 Google、OpenAI、字节跳动、快手等的图片和视频，由 OpenRouter 计费。用自己的 key 时，Seedance 用不了音色录音和参考视频：OpenRouter 只从网址取这些文件，而 OpenFilm 没有地方替你存放。需要的话请用 fal 或 OpenFilm 的服务。",
-        "ja": "一つのキーで多くのメーカーのモデルを：Google、OpenAI、ByteDance、Kuaishou などの画像とビデオ。請求は OpenRouter から。自分のキーでは、Seedance に声の録音や参考クリップを渡せません。OpenRouter はそれらを Web アドレスからしか受け取らず、OpenFilm にはファイルを置く場所がないためです。必要なら fal か OpenFilm のサービスを使ってください。",
-        "ko": "키 하나로 여러 회사의 모델을: Google, OpenAI, ByteDance, Kuaishou 등의 이미지와 비디오를 OpenRouter가 청구합니다. 자신의 키로는 Seedance에 목소리 녹음이나 참고 클립을 줄 수 없습니다. OpenRouter는 이를 웹 주소에서만 받는데, OpenFilm에는 파일을 둘 곳이 없기 때문입니다. 필요하면 fal이나 OpenFilm 서비스를 쓰세요.",
-        "es": "Una clave para modelos de muchos creadores: imágenes y vídeo de Google, OpenAI, ByteDance, Kuaishou y otros, facturados por OpenRouter. Con tu propia clave, Seedance no puede recibir una grabación de voz ni un clip de referencia: OpenRouter solo los toma de una dirección web y OpenFilm no tiene dónde guardar tus archivos. Para eso, usa fal o el servicio de OpenFilm."
+        "en": "One key for many makers' models: pictures and video from Google, OpenAI, ByteDance, Kuaishou and others, billed by OpenRouter. With your own key, Seedance can't take a voice recording or a reference clip: OpenRouter fetches them only from a web address, and CutFlow has nowhere to put your files. Use fal or CutFlow's service for those.",
+        "zh-CN": "一个 key 用上多家的模型：来自 Google、OpenAI、字节跳动、快手等的图片和视频，由 OpenRouter 计费。用自己的 key 时，Seedance 用不了音色录音和参考视频：OpenRouter 只从网址取这些文件，而 CutFlow 没有地方替你存放。需要的话请用 fal 或 CutFlow 的服务。",
+        "ja": "一つのキーで多くのメーカーのモデルを：Google、OpenAI、ByteDance、Kuaishou などの画像とビデオ。請求は OpenRouter から。自分のキーでは、Seedance に声の録音や参考クリップを渡せません。OpenRouter はそれらを Web アドレスからしか受け取らず、CutFlow にはファイルを置く場所がないためです。必要なら fal か CutFlow のサービスを使ってください。",
+        "ko": "키 하나로 여러 회사의 모델을: Google, OpenAI, ByteDance, Kuaishou 등의 이미지와 비디오를 OpenRouter가 청구합니다. 자신의 키로는 Seedance에 목소리 녹음이나 참고 클립을 줄 수 없습니다. OpenRouter는 이를 웹 주소에서만 받는데, CutFlow에는 파일을 둘 곳이 없기 때문입니다. 필요하면 fal이나 CutFlow 서비스를 쓰세요.",
+        "es": "Una clave para modelos de muchos creadores: imágenes y vídeo de Google, OpenAI, ByteDance, Kuaishou y otros, facturados por OpenRouter. Con tu propia clave, Seedance no puede recibir una grabación de voz ni un clip de referencia: OpenRouter solo los toma de una dirección web y CutFlow no tiene dónde guardar tus archivos. Para eso, usa fal o el servicio de CutFlow."
       },
       "about": "OpenRouter, with the person's own key",
       "on": false,

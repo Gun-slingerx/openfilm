@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "productName": "CutFlow",
-  "description": "OpenFilm for desktop: Studio, with a chat beside it for Claude Code and Codex.",
+  "description": "CutFlow for desktop: Studio, with a chat beside it for Claude Code and Codex.",
   "main": "src/main.mjs",
   "scripts": {
     "start": "node scripts/start.mjs",

@@ -53,7 +53,7 @@ const ID = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** The page the browser shows once it has answered: plain words in the app's style, to close and go back. */
 function callbackPage(page) {
-  const [title, words] = page.ok ? ['Connected', 'You can close this tab and go back to OpenFilm.'] : ['Not connected', page.message];
+  const [title, words] = page.ok ? ['Connected', 'You can close this tab and go back to CutFlow.'] : ['Not connected', page.message];
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   return `<!doctype html><meta charset="utf-8"><title>CutFlow · ${esc(title)}</title><body style="font:15px system-ui;background:#1e1e1e;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="font-size:22px">${esc(title)}</h1><p style="color:#aaa">${esc(words)}</p></div>`;
 }
@@ -99,7 +99,7 @@ export function createConnectors(o) {
     };
     return new McpOAuthProvider({
       serverUrl: def.url, redirectUrl,
-      clientMetadata: { client_name: 'OpenFilm', client_uri: 'https://openfilm.dev', grant_types: ['authorization_code', 'refresh_token'],
+      clientMetadata: { client_name: 'CutFlow', client_uri: 'https://openfilm.dev', grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'], token_endpoint_auth_method: 'none' },
       store,
       onRedirect: (url) => {

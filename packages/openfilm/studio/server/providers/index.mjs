@@ -129,13 +129,13 @@ async function named(id, verb, settings, strict) {
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (provider.ready && !provider.verbs.includes(verb)) {
-    return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the OpenFilm logo at the top left opens Settings → Services → Local services).`);
+    return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the CutFlow logo at the top left opens Settings → Services → Local services).`);
   }
   if (!provider.verbs.includes(verb)) return fail(`${provider.name} does not do ${verb}.`);
   if (!providerKey(provider, settings)) {
     return fail(provider.keyless
-      ? `${provider.name} is not connected: connect it in Studio (the OpenFilm logo at the top left opens Settings → Services), no key needed, or set ${provider.env}.`
-      : `There is no ${provider.name} key: add one in Studio (the OpenFilm logo at the top left opens Settings → Services) or set ${provider.env}.`);
+      ? `${provider.name} is not connected: connect it in Studio (the CutFlow logo at the top left opens Settings → Services), no key needed, or set ${provider.env}.`
+      : `There is no ${provider.name} key: add one in Studio (the CutFlow logo at the top left opens Settings → Services) or set ${provider.env}.`);
   }
   return provider;
 }
@@ -222,7 +222,7 @@ export function shownChoices(settings) {
   };
 }
 
-const INVALID_ACCOUNT = 'This OpenFilm connection is no longer valid. Connect again.';
+const INVALID_ACCOUNT = 'This CutFlow connection is no longer valid. Connect again.';
 
 /**
  * The other accounts signed in to a provider here (accounts.mjs), as the editor page shows them: an id for switching
@@ -496,7 +496,7 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
   }
   if (parts.length === 1 && parts[0] === 'library-search' && req.method === 'PUT') {
     const { on } = /** @type {{ on?: unknown }} */ (await readJson(req));
-    if (typeof on !== 'boolean') throw new HttpError(400, 'on: true (OpenFilm searches it by meaning) or false (by its words)');
+    if (typeof on !== 'boolean') throw new HttpError(400, 'on: true (CutFlow searches it by meaning) or false (by its words)');
     await changeSettings((s) => { s.libraryOff = !on; });
     return json(res, 200, await state());
   }

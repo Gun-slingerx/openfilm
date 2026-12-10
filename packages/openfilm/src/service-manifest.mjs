@@ -124,7 +124,7 @@ export function serviceOf(raw) {
   const name = text(s.name, 60);
   if (!name) return { problem: 'its service has no name' };
   const verbs = Array.isArray(s.verbs) ? [...new Set(s.verbs.filter((v) => typeof v === 'string' && SERVICE_VERBS.includes(v)))] : [];
-  if (!verbs.length) return { problem: `its service makes nothing OpenFilm knows (verbs: ${SERVICE_VERBS.join(', ')})` };
+  if (!verbs.length) return { problem: `its service makes nothing CutFlow knows (verbs: ${SERVICE_VERBS.join(', ')})` };
   /** @type {Record<string, ServiceModel[]>} */
   const models = {};
   if (s.models && typeof s.models === 'object' && !Array.isArray(s.models)) {

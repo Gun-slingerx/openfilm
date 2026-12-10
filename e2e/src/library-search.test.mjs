@@ -8,7 +8,7 @@ import { builtInRoot, refreshCommunity, resolveLibraryId } from '../../packages/
 import { LIBRARY_VERBS, findInLibrary, languageOf, libraryGet, libraryVerbs, searchLibrary } from '../../packages/openfilm/src/library-search.mjs';
 import { embedder, manifest } from '../../packages/openfilm/src/library-semantic.mjs';
 
-/* OpenFilm's service searching the library by meaning, as `POST /v1/library/search` does (the model and the things'
+/* CutFlow's service searching the library by meaning, as `POST /v1/library/search` does (the model and the things'
    vectors): here, when this checkout's library has the model (published with the library, not in git); else no
    service, and words alone */
 /* the Services settings of the tests' own (Library search on, as it is by default) */
@@ -86,9 +86,9 @@ test('nothing that fits is nothing found, and said so', async () => {
   const said = await libraryGet('music-search', { prompt: 'qwzxv' });
   assert.equal(said.code, 0);
   /* a vector is near something whatever is asked: then the nearest are given as such */
-  if (semantic) assert.match(said.lines[0], /^No words of “qwzxv” are in OpenFilm's library; the \d+ nearest in meaning, which may not fit:$/);
+  if (semantic) assert.match(said.lines[0], /^No words of “qwzxv” are in CutFlow's library; the \d+ nearest in meaning, which may not fit:$/);
   else {
-    assert.match(said.lines[0], /^Nothing in OpenFilm's library for “qwzxv”: make one with `openfilm get music`\.$/);
+    assert.match(said.lines[0], /^Nothing in CutFlow's library for “qwzxv”: make one with `openfilm get music`\.$/);
     assert.match((await libraryGet('sticker', { prompt: 'qwzxv' })).lines[0], /write it yourself/);
   }
 });
@@ -114,7 +114,7 @@ test('a search prints each match\'s name in the Community to take, what it is li
   const { code, lines } = await libraryGet('sticker', { prompt: 'heart', limit: '1' });
   const text = lines.join('\n');
   assert.equal(code, 0);
-  assert.match(text, /^1 in OpenFilm's library for “heart”, the best first/);
+  assert.match(text, /^1 in CutFlow's library for “heart”, the best first/);
   assert.match(text, /^ {4}sticker\/heart$/m);
   assert.match(text, /^ {4}(see it: .*preview\.mp4|no preview)$/m);
   assert.match(text, /`openfilm get sticker --take <id>`/);

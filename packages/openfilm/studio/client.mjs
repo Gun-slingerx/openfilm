@@ -160,10 +160,10 @@ export async function ensureStudio(say = () => {}, { fresh = false } = {}) {
   let pages = 0;
   if (found) {
     const older = olderThanThis(found.version);
-    say(older ? `Updating OpenFilm Studio to ${VERSION}…` : 'Restarting OpenFilm Studio…');
+    say(older ? `Updating CutFlow Studio to ${VERSION}…` : 'Restarting CutFlow Studio…');
     const replaced = await replace(found);
     if ('stays' in replaced) {
-      say(`OpenFilm Studio keeps running: ${replaced.stays}`);
+      say(`CutFlow Studio keeps running: ${replaced.stays}`);
       return found;
     }
     pages = replaced.pages;
@@ -175,7 +175,7 @@ export async function ensureStudio(say = () => {}, { fresh = false } = {}) {
   let exited = /** @type {number | null} */ (null);
   child.once('exit', (code) => { exited = code ?? 1; });
   child.unref();
-  if (!found) say('Starting OpenFilm Studio…');
+  if (!found) say('Starting CutFlow Studio…');
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const up = await running();
@@ -201,7 +201,7 @@ export async function ensureStudio(say = () => {}, { fresh = false } = {}) {
 export async function updateOpenfilm(say = () => {}) {
   if (FROM_SOURCE) return { ok: true, lines: [`openfilm ${VERSION} runs from a source checkout: git pull updates it.`] };
   const found = (await running()) ?? (await restarting());
-  if (found?.app) return { ok: true, lines: ['Studio is the OpenFilm app\'s: it updates with the app (OpenFilm → Check for Updates…).'] };
+  if (found?.app) return { ok: true, lines: ['Studio is the CutFlow app\'s: it updates with the app (CutFlow → Check for Updates…).'] };
   const { latest } = await npmOpenfilm({ force: true, waitMs: 8000 });
   if (!latest) return { ok: false, lines: ['Could not reach npm to learn the newest openfilm: try again when online.'] };
   if (olderThanThis(VERSION, latest)) {
@@ -218,7 +218,7 @@ export async function updateOpenfilm(say = () => {}) {
   }
   if (!found) return { ok: true, lines: [`openfilm ${VERSION} is the newest. Studio starts on it the next time it opens.`] };
   if (!olderThanThis(found.version)) return { ok: true, lines: [`openfilm ${VERSION} is the newest, and Studio runs it.`] };
-  say(`Updating OpenFilm Studio from ${found.version} to ${VERSION}…`);
+  say(`Updating CutFlow Studio from ${found.version} to ${VERSION}…`);
   const replaced = await replace(found);
   if ('stays' in replaced) return { ok: false, lines: [`Studio keeps running ${found.version} for now: ${replaced.stays}. Update again once that is done.`] };
   await ensureStudio(say);
@@ -409,7 +409,7 @@ export async function getMedia(argv, say) {
   const first = one ? [] : [
     'Free, offline, the person\'s own media: look here first.',
     ...lines(own, width), '',
-    'Free, offline, from OpenFilm\'s own library (CC0): search it next, and make only what neither has.',
+    'Free, offline, from CutFlow\'s own library (CC0): search it next, and make only what neither has.',
     ...lines(free.slice(own.length), width), '',
   ];
   /* nothing connected: what to do instead, and which services there are */

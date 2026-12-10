@@ -452,7 +452,7 @@ export function removePlugin(id, home) {
   const state = pluginStates(home).find((p) => p.id === id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.library) throw new Error(`The ${id} plugin is a library: it goes when nothing needs it.`);
-  if (state.builtIn) throw new Error(`The ${id} plugin comes with OpenFilm: turn it off instead.`);
+  if (state.builtIn) throw new Error(`The ${id} plugin comes with CutFlow: turn it off instead.`);
   const { [id]: _gone, ...rest } = chosen(home);
   setSharedPref('plugins', rest, home);
 }
@@ -515,7 +515,7 @@ export function pluginsOffLine(home) {
      given to the agent: nothing of it to send them to) */
   const off = pluginStates(home).filter((p) => !p.on && !p.soon && !p.library && (p.workbench || p.tab));
   if (!off.length) return null;
-  return `OpenFilm plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): ${off.map((p) => `${p.id} (${p.about})`).join('; ')}. `
+  return `CutFlow plugins not on here, not got yet or turned off (the person gets one, or turns it on, from its page in the Community: Community › Plugins): ${off.map((p) => `${p.id} (${p.about})`).join('; ')}. `
     + 'Their workbenches are not shown, so do not send the person to one; when a task would be better done there, say so in a line, naming the plugin to get.';
 }
 

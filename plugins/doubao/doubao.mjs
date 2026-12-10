@@ -51,7 +51,7 @@ export function doubaoResult(body, status) {
 const definition = {
   id: 'doubao', name: NAME, env: 'DOUBAO_SPEECH_API_KEY', speechFormat: 'mp3',
   key: DOUBAO_KEY,
-  keysUrl: 'https://console.volcengine.com/speech/app',
+  keysUrl: 'https://console.volcengine.com/speech/new/setting/apikeys',
   billingUrl: 'https://console.volcengine.com/finance/overview/',
   pricingUrl: 'https://docs.volcengine.com/docs/doubao-voice/billing-instructions',
   verbs: ['voice', 'tts', 'sfx', 'music', 'asr'],
@@ -95,7 +95,9 @@ async function flash(args, ctx) {
   const status = response.headers.get('X-Api-Status-Code');
   if (!response.ok) {
     if (response.status === 402) throw noBalance(NAME);
-    throw new Error(`Doubao HTTP ${response.status}. Use a Volcengine Speech API key with flash recognition access (not an Ark chat key), and check the balance. Volcengine no longer opens flash recognition to new accounts: OpenFilm's own service runs Doubao ASR 2.0. Request id: ${requestId}. Not retried.`);
+    const detail = response.headers.get('X-Api-Message');
+    const logId = response.headers.get('X-Tt-Logid');
+    throw new Error(`Doubao ASR Flash HTTP ${response.status}${status ? ` (${status})` : ''}${detail ? `: ${detail}` : ''}. Request id: ${requestId}.${logId ? ` Log id: ${logId}.` : ''} Not retried.`);
   }
   const result = doubaoResult(await response.json(), status);
   return { files: [], index: [{ src, ...result, transcribed: true }],
@@ -109,7 +111,7 @@ async function flash(args, ctx) {
  */
 async function recognize(args, ctx) {
   const src = needed(args, 'src');
-  if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, and with your own key OpenFilm has nowhere to put it. Use --model ${FLASH} if your account has flash recognition, or OpenFilm's own service.`);
+  if (!ctx.link) throw new Error(`Doubao ASR 2.0 reads the recording from a web address, and with your own key CutFlow has nowhere to put it. Use --model ${FLASH} if your account has flash recognition, or CutFlow's own service.`);
   const base = serviceUrl('DOUBAO_ASR', SPEECH);
   const headers = (/** @type {string} */ id) => ({ 'Content-Type': 'application/json', 'X-Api-Key': '{key}', 'X-Api-Resource-Id': ASR, 'X-Api-Request-Id': id, 'X-Api-Sequence': '-1' });
   let id = text(ctx.resume?.task);

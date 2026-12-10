@@ -54,8 +54,8 @@ export async function answerMcp(message, { cwd, home, run, say, apart = false })
       return reply({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'openfilm', title: 'OpenFilm', version: VERSION },
-        instructions: `OpenFilm's plugins' actions for ${project ?? 'no project (run it in a film\'s folder)'}: each tool is one, as \`${run} <plugin> <action>\` runs it.`,
+        serverInfo: { name: 'openfilm', title: 'CutFlow', version: VERSION },
+        instructions: `CutFlow's plugins' actions for ${project ?? 'no project (run it in a film\'s folder)'}: each tool is one, as \`${run} <plugin> <action>\` runs it.`,
       });
     }
     case 'ping': return reply({});

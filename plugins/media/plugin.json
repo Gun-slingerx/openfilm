@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "media",
-  "description": "Media for a project: the person's own, OpenFilm's free library and the services they connect; what `openfilm get` brings. The editors that use media build on it.",
+  "description": "Media for a project: the person's own, CutFlow's free library and the services they connect; what `openfilm get` brings. The editors that use media build on it.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -22,13 +22,13 @@
         "es": "Medios"
       },
       "summary": {
-        "en": "Media for a project: the person's own, OpenFilm's free library, and the services they connect.",
-        "zh-CN": "项目的素材：你自己的、OpenFilm 的免费素材库，以及你连接的服务。",
-        "ja": "プロジェクトの素材：あなた自身のもの、OpenFilm の無料ライブラリ、つないだサービス。",
-        "ko": "프로젝트의 소재: 내 것, OpenFilm 무료 라이브러리, 연결한 서비스.",
-        "es": "Medios para un proyecto: los tuyos, la biblioteca gratuita de OpenFilm y los servicios que conectes."
+        "en": "Media for a project: the person's own, CutFlow's free library, and the services they connect.",
+        "zh-CN": "项目的素材：你自己的、CutFlow 的免费素材库，以及你连接的服务。",
+        "ja": "プロジェクトの素材：あなた自身のもの、CutFlow の無料ライブラリ、つないだサービス。",
+        "ko": "프로젝트의 소재: 내 것, CutFlow 무료 라이브러리, 연결한 서비스.",
+        "es": "Medios para un proyecto: los tuyos, la biblioteca gratuita de CutFlow y los servicios que conectes."
       },
-      "about": "media for a project: the person's own, OpenFilm's free library and the services they connect",
+      "about": "media for a project: the person's own, CutFlow's free library and the services they connect",
       "actions": {
         "get": {
           "title": {
@@ -38,7 +38,7 @@
             "ko": "미디어 가져오기",
             "es": "Conseguir medios"
           },
-          "description": "Media for the project: the person's own media and OpenFilm's free library (music, sound effects, stickers) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
+          "description": "Media for the project: the person's own media and CutFlow's free library (music, sound effects, stickers) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
           "effects": "write",
           "command": "get",
           "args": [

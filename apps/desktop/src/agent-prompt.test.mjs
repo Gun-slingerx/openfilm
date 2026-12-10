@@ -2,6 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { INSTRUCTIONS, ownAgentPrompt } from './agents.mjs';
 
+test('both desktop agent entry points identify the app as CutFlow', () => {
+  for (const prompt of [ownAgentPrompt(), INSTRUCTIONS]) {
+    assert.match(prompt, /CutFlow/);
+    assert.doesNotMatch(prompt, /\b(?:OpenFilm|OpenFile)\b/);
+  }
+});
+
 const count = (text, part) => text.split(part).length - 1;
 
 test("the app's own agent's prompt is OpenFilm's system prompt for an agent in the app: where it is and how it talks; how any work is done is in the skills", () => {

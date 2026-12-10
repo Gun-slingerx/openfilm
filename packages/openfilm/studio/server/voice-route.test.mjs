@@ -45,7 +45,7 @@ test('a voice no model here can speak, or one --model was named for, stops befor
   assert.match(named.refuse, /Nothing was sent\.$/);
   const own = routeVoice({ voice: 'zh_male_kailangxuezhang_uranus_bigtts', provider: { id: 'elevenlabs', name: 'ElevenLabs' }, model: 'eleven_v4', named: false,
     offered: [{ id: 'eleven_v4' }], voices: VOICES });
-  assert.match(own.refuse, /Speak it with a model of Doubao \(--via doubao, or OpenFilm's service\)/);
+  assert.match(own.refuse, /Speak it with a model of Doubao \(--via doubao, or CutFlow's service\)/);
 });
 
 test('a name or an id cut short becomes the voice\'s id at the run\'s own service; a name of several asks for the id', () => {

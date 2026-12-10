@@ -169,7 +169,7 @@ export function openDoor({ name, spec, value = '', fetch: send, redirect, env = 
       const signs = Boolean(spec?.sign) && mayCarry(spec, address, env);
       const go = send ?? globalThis.fetch;
       if (!named && !signs) return go(address, redirect ? { ...init, redirect } : init);
-      if (!secret) throw new Error(`${name} has no key here: add one in Studio (the OpenFilm logo at the top left opens Settings → Services).`);
+      if (!secret) throw new Error(`${name} has no key here: add one in Studio (the CutFlow logo at the top left opens Settings → Services).`);
       if (valid && spec?.strict && !valid.test(secret)) throw new Error(spec.invalid ?? `${name}'s key does not look like one.`);
       if (!spec?.hosts?.length && !spec?.urls?.length) throw new Error(`${name} does not say where its key goes (key.hosts in its provider), so the key was not sent.`);
       if (!mayCarry(spec, address, env)) throw new Error(`${name} ${NOT_OURS}`);

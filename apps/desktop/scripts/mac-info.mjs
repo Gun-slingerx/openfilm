@@ -17,11 +17,11 @@ export const TRANSPORT = Object.freeze({ NSAllowsArbitraryLoads: false, NSAllows
 
 /** `mac.extendInfo`: what macOS shows when the app asks (the entitlements let it ask: build/entitlements.mac.plist). */
 export const USAGE = Object.freeze({
-  NSMicrophoneUsageDescription: 'OpenFilm records sound from the microphone when you press Record, and uses it for sites you allow in its browser.',
-  NSCameraUsageDescription: 'OpenFilm uses the camera only for sites you allow in its browser.',
-  NSAudioCaptureUsageDescription: 'OpenFilm doesn’t record your computer’s sound. If macOS asks, you can say no.',
-  NSBluetoothAlwaysUsageDescription: 'OpenFilm doesn’t use Bluetooth. If macOS asks, you can say no.',
-  NSBluetoothPeripheralUsageDescription: 'OpenFilm doesn’t use Bluetooth. If macOS asks, you can say no.',
+  NSMicrophoneUsageDescription: 'CutFlow records sound from the microphone when you press Record, and uses it for sites you allow in its browser.',
+  NSCameraUsageDescription: 'CutFlow uses the camera only for sites you allow in its browser.',
+  NSAudioCaptureUsageDescription: 'CutFlow doesn’t record your computer’s sound. If macOS asks, you can say no.',
+  NSBluetoothAlwaysUsageDescription: 'CutFlow doesn’t use Bluetooth. If macOS asks, you can say no.',
+  NSBluetoothPeripheralUsageDescription: 'CutFlow doesn’t use Bluetooth. If macOS asks, you can say no.',
 });
 
 /** The app's Info.plist made to say TRANSPORT, and read back to be sure. @param {string} plist the file */

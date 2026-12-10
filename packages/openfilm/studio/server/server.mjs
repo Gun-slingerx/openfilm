@@ -480,7 +480,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (whenIdle && making) return json(res, 409, { error: 'media is being made' });
       if (whenIdle && sharesRunning()) return json(res, 409, { error: 'a work is being sent to the Community' });
       /* not busy, but kept (423, not 409: the app asks its own Studio whether it is busy this way) */
-      if (stays) return json(res, 423, { error: 'it is the OpenFilm app\'s, which keeps it' });
+      if (stays) return json(res, 423, { error: 'it is the CutFlow app\'s, which keeps it' });
       json(res, 200, { pages: editorPages.size });
       setImmediate(() => (onQuit ?? (() => { void studio.close(); }))());
       return;
@@ -1242,7 +1242,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
       if (!project) throw new HttpError(404, 'no such project');
       if (keeps(new Set(skillsOff()), skill)) throw new HttpError(409, 'This plugin is off.');
-      if (revocationOf(skill)) throw new HttpError(409, 'OpenFilm withdrew this plugin: it does not run.');
+      if (revocationOf(skill)) throw new HttpError(409, 'CutFlow withdrew this plugin: it does not run.');
       try {
         return json(res, 200, { url: await pluginPrograms.ensure({ uid: skill.uid, source: skill.source, folder: skill.folder, program }, { id: project.id, path: project.path }) });
       } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
@@ -1372,7 +1372,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { tutorials: await withTutorialPictures(await listTutorials(), (owner, name) => tutorialCover(owner, name, communityTutorial)) });
     }
     /* a listed film's poster and an article's cover as Studio keeps them (community-pictures.mjs): from this computer at
-       once, fetched from OpenFilm's service and kept the first time; asked for by its version (`v`), kept for good */
+       once, fetched from CutFlow's service and kept the first time; asked for by its version (`v`), kept for good */
     if (parts[0] === 'community' && parts.length === 5 && ((parts[1] === 'films' && parts[4] === 'poster') || (parts[1] === 'tutorials' && parts[4] === 'cover')) && req.method === 'GET') {
       const owner = decodeURIComponent(parts[2]);
       const name = decodeURIComponent(parts[3]);
@@ -2245,7 +2245,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const skill = listSkills({ project: project.path }).find((k) => k.uid === uid);
     const program = skill?.program;
     if (!skill || !program || keeps(new Set(skillsOff()), skill)) throw new HttpError(404, 'no such API');
-    if (revocationOf(skill)) throw new HttpError(409, 'OpenFilm withdrew this plugin: it does not run.');
+    if (revocationOf(skill)) throw new HttpError(409, 'CutFlow withdrew this plugin: it does not run.');
     let base;
     try {
       base = await pluginPrograms.ensure({ uid: skill.uid, source: skill.source, folder: skill.folder, program }, { id: project.id, path: project.path });
@@ -2402,7 +2402,7 @@ function sendEditor(/** @type {Res} */ res, /** @type {string} */ dir, /** @type
   const page = join(root, 'index.html');
   /* no referrer: the page's address holds the key, and a link it opens must not carry it to another site */
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...headers });
-  res.end(existsSync(page) ? readFileSync(page) : '<!doctype html><meta charset="utf-8"><title>OpenFilm Studio</title><p>The editor is not built: run <code>npm run build:ui</code>.</p>');
+  res.end(existsSync(page) ? readFileSync(page) : '<!doctype html><meta charset="utf-8"><title>CutFlow Studio</title><p>The editor is not built: run <code>npm run build:ui</code>.</p>');
 }
 
 /**

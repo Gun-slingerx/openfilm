@@ -830,7 +830,7 @@
       "lasso": "Lasso",
       "markedHint": "What to do where you marked, e.g. make it a red umbrella",
       "more": "More",
-      "noModel": "None of your services redraws part of a picture: connect OpenAI, or use OpenFilm with GPT Image.",
+      "noModel": "None of your services redraws part of a picture: connect OpenAI, or use CutFlow with GPT Image.",
       "pin": "Numbered pin",
       "pinHint": "Say what each number becomes, e.g. 1 a red umbrella; 2 add a cat here",
       "rect": "Box select",

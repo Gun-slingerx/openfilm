@@ -96,8 +96,8 @@ import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
-import { namedTimelines, resolveNames, runRemaining, type TimelineChoice } from './lib/timeline-batch';
-type BatchRow = { timeline: string; target: Project; state: string; turnId: string };
+import { namedTimelines, resolveNames, runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
+type BatchRow = { timeline: string; target: Project; state: string; turnId: string; sourceFolder?: string; sourceFiles?: string[] };
 type TimelineBatch = { message: ChatMessage; rows: BatchRow[] };
 const activeBatches = new Set<string>();
 
@@ -1196,13 +1196,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           await waitForRunningLocalTurn(e.id);
         }
         const prior = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
-        if (prior?.turn.status === 'ready') return true;
+        const verifyOutput = async () => {
+          if (!row.sourceFolder) return true;
+          const response = await fetch(timelinesUrl + '/' + encodeURIComponent(row.timeline) + '/film');
+          if (!response.ok) throw new Error('无法验证「' + row.target.timelineName + '」的剪辑结果，请重试核验。');
+          const film = await response.json();
+          if (!film.value?.tracks?.some((track: {clips?: {src:string}[]}) => track.clips?.some(clip => /\.(mp4|mov|m4v|mkv|avi|webm|mts|m2ts)(?:[?#].*)?$/i.test(clip.src)))) {
+            throw new Error('「' + row.target.timelineName + '」尚未生成视频剪辑，批次已暂停，不会标记全部完成。');
+          }
+          return true;
+        };
+        if (prior?.turn.status === 'ready') return verifyOutput();
         if (prior) row.turnId = makeLocalAgentTurnId();
         row.state = '执行中'; save();
-        const instruction = plan.message.instruction + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
+        const source = row.sourceFolder ? '\n本子任务唯一素材分组：' + row.sourceFolder + '。素材文件：' + JSON.stringify(row.sourceFiles) + '。其他组由后续子任务处理，不要混剪。若本时间线已完成该组，仅核对并沿用，不重新识别、粗剪或重复添加字幕音效。' : '';
+        const instruction = plan.message.instruction + source + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
         await sendMessage({ ...plan.message, instruction, id: row.turnId }, plan.message.files, undefined, row.target);
         const result = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
-        return result?.turn.status === 'ready';
+        return result?.turn.status === 'ready' && await verifyOutput();
       }, save);
     } catch (e) { setFollowUpError(String(e)); }
     finally { activeBatches.delete(batchKey); refreshBatch(); }
@@ -1240,21 +1251,46 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (activeBatches.has(batchKey)) { setFollowUpError('当前批次正在执行，请等待完成后再发送。'); return; }
     let plan: TimelineBatch | null = null;
     const named = namedTimelines(instruction);
-    if (selected.length || (named.length > 1 && !/合成一条|合并|拼接|对比|比较|不要剪|别剪/.test(instruction) && /剪辑|剪|包装|字幕|转写|音效/.test(instruction))) {
+    const foldersRequested = !selected.length && named.length < 2 && wantsFolderBatch(instruction);
+    if (foldersRequested || selected.length || (named.length > 1 && !/合成一条|合并|拼接|对比|比较|不要剪|别剪/.test(instruction) && /剪辑|剪|包装|字幕|转写|音效/.test(instruction))) {
       preparingBatch.current = true;
       try {
         const choices = await readChoices();
-        const targets = selected.length ? selected.map(id => {
+        let targets: TimelineChoice[] = selected.length ? selected.map(id => {
           const item = choices.find(c => c.id === id);
           if (!item) throw new Error('所选时间线已变更，请重新选择。');
           return item;
         }) : resolveNames(named, choices);
+        const groupByTimeline = new Map<string,{folder:string;files:string[]}>();
+        if (foldersRequested) {
+          const media = await app.projectFiles(project.id);
+          const groups = folderGroups(instruction, media.files);
+          const snapshots = await Promise.all(choices.map(async item=>{
+            const res=await fetch(timelinesUrl+'/'+encodeURIComponent(item.id)+'/film');
+            if(!res.ok)throw new Error('无法核对已有时间线，未创建新的剪辑任务。');
+            const film=await res.json();
+            if(!film.value || !Array.isArray(film.value.tracks))throw new Error('已有时间线无法读取，请先修复后再分配。');
+            const clips=film.value.tracks.flatMap((t:{clips?:Array<{src:string}>})=>t.clips??[]);
+            return {item,clips};
+          }));
+          const assigned = await allocateFolderTimelines(groups, snapshots, async group => {
+            const current=await fetch(timelinesUrl).then(async r=>{if(!r.ok)throw new Error('无法刷新时间线列表');return r.json();});
+            const name=group.folder.split('/').at(-1)!.slice(0,80);
+            const res=await fetch(timelinesUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({revision:current.revision,name})});
+            if(!res.ok)throw new Error('创建分组时间线失败；请重试，已有时间线和素材保持不变。');
+            const target=(await res.json()).created;
+            if(!target?.id)throw new Error('无法分配素材组时间线');
+            return target;
+          });
+          targets=assigned.map(({target,group})=>{groupByTimeline.set(target.id,group);return target;});
+        }
         const rows = await Promise.all(targets.map(async item => {
           const res = await fetch(timelinesUrl + '/' + encodeURIComponent(item.id) + '/document');
           if (!res.ok) throw new Error('无法绑定「' + item.name + '」。');
           const target = { ...(await res.json()).project, timelineName: item.name, conversationOwner: project.conversationOwner };
           const live = runningLocalTurns(projectKey).find(e => e.sessionId === sessionId && (e.turn as ChatTurn).document?.id === target.id && (e.prompt === instruction || e.prompt.startsWith(instruction + '\n本批次')));
-          return { timeline: item.id, target, state: live ? '执行中' : '等待中', turnId: live?.id ?? makeLocalAgentTurnId() };
+          const group=groupByTimeline.get(item.id);
+          return { timeline: item.id, target, state: live ? '执行中' : '等待中', turnId: live?.id ?? makeLocalAgentTurnId(), ...(group?{sourceFolder:group.folder,sourceFiles:group.files.map(p=>p.startsWith('/')?p:project.path+'/'+p)}:{}) };
         }));
         if (shownSession.current !== sessionId) return;
         plan = { message, rows };
@@ -1720,7 +1756,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                       const detail: { owner: string; conversation: string; timeline: string; result?: Promise<void> } = { owner: projectKey, conversation: sessionId, timeline: row.timeline };
                       window.dispatchEvent(new CustomEvent('openfilm:conversation-document', { detail }));
                       void detail.result?.catch(e => setFollowUpError(String(e)));
-                    }}>{row.target.timelineName}</button> · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
+                    }}>{row.target.timelineName}</button>{row.sourceFolder ? `（${row.sourceFolder.split('/').at(-1)}）` : ''} · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
                     {batch?.rows.some(r => r.state !== '已完成') && !activeBatches.has(batchKey) && <button type="button" onClick={() => void runBatch(batch)}>继续未完成的时间线</button>}
                   </div>
                   {active && asset?.document && <div className="truncate text-xs text-[var(--text-muted)]" data-running-target>

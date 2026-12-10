@@ -114,6 +114,6 @@ export function routeVoice({ voice, provider, model, named, offered, chosen, voi
     const to = (fits.find((m) => m.id === chosen) ?? fits[0]).id;
     return { voice: whose.id, model: to, note: `--voice ${voice} is ${called}, which ${runs} cannot speak: spoken by ${to}.` };
   }
-  const how = fits.length ? `--model ${fits[0].id}` : `a model of ${name(whose.service)} (--via ${whose.service}${provider.id === 'openfilm' ? '' : ', or OpenFilm\'s service'})`;
+  const how = fits.length ? `--model ${fits[0].id}` : `a model of ${name(whose.service)} (--via ${whose.service}${provider.id === 'openfilm' ? '' : ', or CutFlow\'s service'})`;
   return { service: whose.service, called, refuse: `--voice ${voice} is ${called}, and ${runs} speaks only ${name(service)} voices. Speak it with ${how}, or choose one of its own voices (\`openfilm get voice\`). Nothing was sent.` };
 }

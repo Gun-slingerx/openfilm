@@ -243,7 +243,7 @@ export function requireOutsideInstallation(/** @type {string} */ path) {
     return !isAbsolute(back) && back.split(sep)[0] !== '..';
   };
   if (inside(installed, path) || inside(diskPath(resolve(installed)), diskPath(resolve(path)))) {
-    throw new Error(`Choose a folder outside the OpenFilm installation directory (${installed}). An update can replace that directory.`);
+    throw new Error(`Choose a folder outside the CutFlow installation directory (${installed}). An update can replace that directory.`);
   }
 }
 
@@ -258,7 +258,7 @@ export function usableFolder(value) {
   if (dirname(path) === path) throw new Error('Choose a folder on that disk, not the disk itself.');
   requireOutsideInstallation(path);
   for (const home of new Set([resolve(studioHomeDir()), resolve(sharedHome())])) {
-    if (path === home || path.startsWith(home + sep)) throw new Error('OpenFilm keeps its own settings there: choose another folder.');
+    if (path === home || path.startsWith(home + sep)) throw new Error('CutFlow keeps its own settings there: choose another folder.');
   }
   try {
     mkdirSync(path, { recursive: true });

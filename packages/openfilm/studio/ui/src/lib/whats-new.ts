@@ -146,7 +146,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "Windows 上，OpenFilm 的文件夹跟着「视频」文件夹走，你把它挪到哪都行；在「设置 › 存储」里换了项目文件夹，素材库也会放在它旁边。"
+        "text": "Windows 上，CutFlow 的文件夹跟着「视频」文件夹走，你把它挪到哪都行；在「设置 › 存储」里换了项目文件夹，素材库也会放在它旁边。"
       },
       {
         "kind": "fixed",

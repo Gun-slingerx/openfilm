@@ -72,7 +72,7 @@ test('what keeps one from being installed, and what is only left out of it', () 
     assert.deepEqual(checkPlugin(plugin('grade', { extends: ['cut'], engines: { openfilm: '>=0.1.0' } }, { 'skills/grade/SKILL.md': '---\nname: grade\ndescription: Grades.\n---\n' })), { kind: 'plugin', name: 'grade', errors: [], warnings: [] });
     /* a later OpenFilm needed, or a network it may reach said wrong: not installed */
     const later = checkPlugin(plugin('later', { engines: { openfilm: '>=99.0.0' } }));
-    assert.deepEqual(later.errors, ['extensions["dev.openfilm"].engines.openfilm: it needs OpenFilm 99.0.0 or later (this is ' + later.errors[0].split('this is ')[1]]);
+    assert.deepEqual(later.errors, ['extensions["dev.openfilm"].engines.openfilm: it needs CutFlow 99.0.0 or later (this is ' + later.errors[0].split('this is ')[1]]);
     assert.match(checkPlugin(plugin('reach', { permissions: { network: { domains: ['http://x'] } } })).errors[0], /permissions\.network\.domains\[0\]/);
     /* a name that is no name: no plugin at all */
     const dotted = put('dotted', { 'plugin.json': JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'my.plugin' }) });
@@ -81,7 +81,7 @@ test('what keeps one from being installed, and what is only left out of it', () 
     const odd = checkPlugin(plugin('odd', { later: 1, icon: 'Big Icon' }, { 'skills/odd/SKILL.md': '---\nname: Odd One\ndescription: x\n---\n' }));
     assert.deepEqual(odd.errors, []);
     assert.deepEqual(odd.warnings, [
-      'extensions["dev.openfilm"].later: OpenFilm does not know it, and leaves it out',
+      'extensions["dev.openfilm"].later: CutFlow does not know it, and leaves it out',
       'extensions["dev.openfilm"].icon: "Big Icon" is not written as it must be (left out)',
       'skills/odd/SKILL.md: its name is "Odd One", and is taken as "odd", its folder\'s',
     ]);
@@ -100,7 +100,7 @@ test('adding one that is not to be installed adds none of what was asked', async
       writeFileSync(join(from, name, 'openfilm.json'), JSON.stringify(json));
     }
     const mine = join(dir, 'mine');
-    await assert.rejects(addSkills(from, { mine }), /later is not installed: openfilm\.json\.engines\.openfilm: it needs OpenFilm 99\.0\.0 or later/);
+    await assert.rejects(addSkills(from, { mine }), /later is not installed: openfilm\.json\.engines\.openfilm: it needs CutFlow 99\.0\.0 or later/);
     assert.equal(existsSync(mine), false, 'nothing added, not even its folder');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

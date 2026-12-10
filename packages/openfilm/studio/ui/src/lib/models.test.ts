@@ -33,15 +33,20 @@ test('a model\'s ways: the first ready, the other one, the pick that runs it, an
   assert.deepEqual(connectOf(state, { ...v4, ways: [{ ...v4.ways[0]!, ready: false }] }), { provider: 'elevenlabs' }, 'else its maker\'s key');
 });
 
-test('Volcengine\'s Ark and its Doubao Speech are one service to the person: one chip, connected when either is', async () => {
-  const { foldGroups, groupLead, membersOf } = await import('./providers.ts');
-  const p = (id: string, source: 'file' | null, verbs: string[]) => ({ id, name: id, verbs, models: {}, source }) as never;
-  const rows = [p('volcengine', null, ['video', 'image']), { ...(p('doubao', 'file', ['tts', 'asr']) as object), group: 'volcengine' } as never, p('openai', null, ['image'])];
-  const folded = foldGroups(rows) as unknown as { id: string; source: string | null; verbs: string[] }[];
-  assert.deepEqual(folded.map((x) => [x.id, x.source, x.verbs]), [['volcengine', 'file', ['video', 'image', 'tts', 'asr']], ['openai', null, ['image']]]);
-  assert.equal(groupLead('doubao', rows), 'volcengine', 'as its plugin says (its service.group)');
-  assert.deepEqual(membersOf('volcengine', rows).map((x: { id: string }) => x.id), ['volcengine', 'doubao']);
-  assert.deepEqual(membersOf('openai', rows).map((x: { id: string }) => x.id), ['openai']);
+test('Doubao Speech and Ark have separate visible settings and key status', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { foldGroups, providerOrder, membersOf } = await import('./providers.ts');
+  const rows = ['doubao', 'volcengine'].map(id => {
+    const path = new URL(`../../../../../../plugins/${id}/plugin.json`, import.meta.url);
+    const plugin = JSON.parse(readFileSync(path, 'utf8')).extensions['dev.openfilm'];
+    return { ...plugin.service, id, name: plugin.title['zh-CN'], source: id === 'volcengine' ? 'file' : null };
+  });
+  const shown = foldGroups(rows);
+  const order = providerOrder(shown);
+  assert.deepEqual(order.connected.map(p => p.name), ['火山方舟']);
+  assert.deepEqual(order.recommended.map(p => p.name), ['豆包语音']);
+  for (const row of rows) assert.deepEqual(membersOf(row.id, rows), [row]);
+  assert.deepEqual(rows.map(p => p.key.env), ['DOUBAO_SPEECH_API_KEY', 'ARK_API_KEY']);
 });
 
 test('a menu lists models by service: the connected first, then every other, those that come with OpenFilm first; a place shows its pick or the default', async () => {

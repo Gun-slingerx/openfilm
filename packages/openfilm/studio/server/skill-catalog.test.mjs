@@ -387,7 +387,7 @@ test('an update goes in by itself unless turned off or gone back from; earlier v
   const later = await read();
   assert.equal(installedStanding(later).get('openfilm/demo')?.update?.needsOpenFilm, '99.0.0');
   assert.deepEqual(await autoUpdateSkills(later), []);
-  await assert.rejects(installSkill('openfilm/demo'), (e) => e.status === 409 && /needs OpenFilm 99\.0\.0/.test(e.message));
+  await assert.rejects(installSkill('openfilm/demo'), (e) => e.status === 409 && /needs CutFlow 99\.0\.0/.test(e.message));
 
   /* turned off: an update waits for the person */
   setAutoUpdate('openfilm/demo', false);

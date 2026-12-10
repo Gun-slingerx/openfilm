@@ -50,7 +50,7 @@ export const en = {
   projectTabs: {"label": "Open projects", "new": "Open another project", "closeNamed": "Close {name}", "revealFailed": "Could not open the project folder.", "coverCurrent": "Switch to this tab to use its current frame as the cover."},
   switcher: { label: 'Switch project', open: 'Other open projects', all: 'All projects…', close: 'Close', working: 'Working', asking: 'Waiting for you', exporting: 'Exporting {n}%', cover: 'Set current frame as cover', coverShort: "Set cover", reveal: 'Show folder' },
   /** a provider's name where a language says it otherwise (its own name elsewhere) */
-  providerNames: { volcengine: 'Volcengine', doubao: 'Volcengine' },
+  providerNames: { volcengine: 'Volcengine Ark', doubao: 'Doubao Speech' },
   launcher: { projects: 'Projects', examples: 'Examples' },
   appMenu: {
     signIn: "Sign in to CutFlow",
@@ -470,7 +470,7 @@ export const en = {
         network: 'Couldn’t reach GitHub. Check your internet connection.',
         ref: 'That branch or tag isn’t in the repository.',
         noFolder: 'That folder isn’t in the repository.',
-        notAProject: 'Nothing in that folder opens in CutFlow, so it isn’t an CutFlow project.',
+        notAProject: 'Nothing in that folder opens in CutFlow, so it isn’t a CutFlow project.',
         tooBig: 'It’s too big to get, so it was stopped.',
         timeout: 'Nothing came for a while, so it was stopped. Check your internet connection, then try again.',
         git: 'This one needs git: it is private, or not on GitHub. Install git, then try again.',

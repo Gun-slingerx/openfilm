@@ -49,7 +49,7 @@ export const zhCN: Words = {
   searchPalette: { placeholder: "搜索项目、对话和操作", all: "全部", projects: "项目", chats: "对话", actions: "操作", recent: "最近", results: "结果", none: "没有找到", close: "关闭", type: "切换类型", open: "打开", newProject: "新建项目", inProject: "{name}" },
   projectTabs: {"label": "已打开的项目", "new": "打开另一个项目", "closeNamed": "关闭 {name}", "revealFailed": "无法打开项目文件夹。", "coverCurrent": "请先切换到此标签页，再将当前帧设为封面。"},
   switcher: { label: '切换项目', open: '其它已打开', all: '全部项目…', close: '关闭', working: '进行中', asking: '等你回答', exporting: '导出中 {n}%', cover: '设定当前帧为封面', coverShort: "设定当前帧为封面", reveal: '打开文件夹' },
-  providerNames: { volcengine: '火山引擎', doubao: '火山引擎' },
+  providerNames: { volcengine: '火山方舟', doubao: '豆包语音' },
   launcher: { projects: '我的项目', examples: '示例' },
   appMenu: {
     signIn: "登录 CutFlow",

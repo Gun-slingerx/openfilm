@@ -47,7 +47,7 @@ const chipClass = 'inline-flex h-9 items-center gap-2 rounded-full border px-3.5
  */
 export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOpen: (id: string) => void; local?: React.ReactNode }) {
   const t = useT();
-  /* the services as the person sees them (Volcengine's Ark and Doubao Speech one) */
+  /* the services as the person sees them */
   const rows = foldGroups(hook.state?.providers ?? []);
   /* OpenFilm's own first, then the others */
   const own = rows.find((p) => p.id === 'openfilm');
@@ -132,7 +132,7 @@ function PricingLink({ provider }: { provider: OwnProvider }) {
 export function ProviderDialog({ provider: shown, hook, onClose }: { provider: OwnProvider; hook: ProvidersHook; onClose: () => void }) {
   const t = useT();
   const language = useLanguage();
-  /* a service that is more than one key (Volcengine's Ark and Doubao Speech): a part for each, the whole's models */
+  /* a service that is more than one key: a part for each, the whole's models */
   const members = membersOf(shown.id, hook.state?.providers ?? []);
   const parts = members.length > 1 ? members : null;
   const provider = parts ? foldGroups(members)[0]! : shown;
