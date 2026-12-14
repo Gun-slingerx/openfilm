@@ -5,7 +5,6 @@ export function coverImageEdits(clips: readonly Clip[], path: string): Op[] {
   const frame = clips.find(isCoverPicture);
   const ops: Op[] = clips.filter(c => c.id !== frame?.id).map(c => ({ op: 'remove', clip: c.id }));
   if (frame) ops.push(
-    { op: 'fields', clip: frame.id, fields: {attrs: {...frame.attrs, 'data-cover-original-src': frame.attrs?.['data-cover-original-src'] ?? frame.src}} },
     { op: 'set', clip: frame.id, field: 'src', value: `../../${path}` },
     { op: 'fields', clip: frame.id, fields: { box: null, style: 'object-fit: contain' } },
   );

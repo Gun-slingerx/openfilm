@@ -66,7 +66,7 @@ export function designsOf(text: string, looks: readonly CoverLook[]): CoverDesig
   return out;
 }
 
-export function CoverAiDesign({ references = [], onReferences, projectId, looks, stage, cover, picture, picturePath, onApply, onMakeImage, onApplyImage }: {
+export function CoverAiDesign({ references = [], onReferences, projectId, looks, stage, cover, picture, picturePath, picturePending = false, onApply, onMakeImage, onApplyImage }: {
   onMakeImage?: (request: { prompt: string; refs: readonly string[]; pick: ModelPick; signal: AbortSignal; transparent?: boolean; ratio?: string }) => Promise<CoverImage>;
   onApplyImage?: (image: CoverImage) => Promise<unknown>;
   references?: CoverReference[];
@@ -80,6 +80,7 @@ export function CoverAiDesign({ references = [], onReferences, projectId, looks,
   picture: CoverPictureView;
   /** the cover's picture as the project names it (what the agent looks at); null: a color */
   picturePath: string | null;
+  picturePending?: boolean;
   nowLook: string | null;
   onApply: (design: CoverDesign) => Promise<unknown> | void;
 }) {
@@ -108,13 +109,9 @@ export function CoverAiDesign({ references = [], onReferences, projectId, looks,
     for (const u of urls.current) URL.revokeObjectURL(u);
   }, []);
   const thinking = rounds.some((r) => r.state === 'thinking');
-  const original = React.useRef<{path:string;url:string|null}|null>(null);
-  const appliedPaths = React.useRef(new Set<string>());
-  if (picturePath && !appliedPaths.current.has(picturePath)) original.current={path:picturePath,url:picture && !picture.page ? picture.url : null};
-  if (!picturePath) original.current=null;
-  const basePath=original.current?.path??null;
+  const basePath = picturePath;
   const coverOn = basePath != null && omittedPicture !== basePath;
-  const coverUrl = original.current?.url??null;
+  const coverUrl = picture && !picture.page ? picture.url : null;
   const uploading = added.some((a) => !a.path && !a.failed);
   const room = WRITING_ATTACHMENT_LIMIT - (coverOn ? 1 : 0) - added.length - references.length;
 
@@ -179,7 +176,7 @@ export function CoverAiDesign({ references = [], onReferences, projectId, looks,
   };
   /* what is written, with the pictures going with it (they go with this ask, as the chat's do) */
   const send = (said = words.trim(), requestedMode: Round['mode'] = mode) => {
-    if (thinking || uploading || inFlight.current) return;
+    if (thinking || uploading || picturePending || applying || inFlight.current) return;
     const mine = [...references.filter(r => r.path).map(r => ({ path: r.path!, url: referenceUrl(r.id, true) })), ...added.filter((a) => a.path)];
     if (mine.length + (coverOn ? 1 : 0) > WRITING_ATTACHMENT_LIMIT) { setNote(`图片总数不能超过 ${WRITING_ATTACHMENT_LIMIT} 张，请移除部分附件。`); return; }
     if (!coverOn) { setNote('请附加原始底图后再生成封面'); return; }
@@ -202,14 +199,14 @@ export function CoverAiDesign({ references = [], onReferences, projectId, looks,
     const apply = onApplyImage;
     if (applying || !apply) return;
     setApplying(key);
-    try { appliedPaths.current.add(image.path); await apply(image); setApplied(key); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); } finally { setApplying(null); }
+    try { await apply(image); setApplied(key); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); } finally { setApplying(null); }
   };
   const use = async (key: string, d: CoverDesign) => {
     if (applying != null) return;
     setApplying(key);
     try { await onApply(d); setApplied(key); } catch (e) { setNote(e instanceof Error ? e.message : String(e)); } finally { setApplying(null); }
   };
-  const canSend = !thinking && !uploading && (coverOn || words.trim() !== '' || references.length > 0 || added.some((a) => a.path));
+  const canSend = !thinking && !uploading && !picturePending && !applying && (coverOn || words.trim() !== '' || references.length > 0 || added.some((a) => a.path));
 
   return (
     <div data-cover-ai-design="" className="flex min-h-0 flex-1 flex-col">
@@ -312,7 +309,7 @@ export function CoverAiDesign({ references = [], onReferences, projectId, looks,
               {added.map(a => <Chip key={a.id} url={a.url} onPreview={() => setZoom(a.url)} loading={!a.path && !a.failed} failed={a.failed} removeLabel={t('plugin.cut.covers.aiRemovePicture')} onRemove={() => unadd(a.id)} />)}
             </div>
           ) : null}
-          {picturePath && !coverOn && <button type="button" disabled={thinking} className="px-3 pt-2 text-xs text-[var(--accent)]" onClick={() => setOmittedPicture(null)}>添加当前封面画面</button>}
+          {picturePath && !coverOn && <button type="button" disabled={thinking || picturePending || Boolean(applying)} className="px-3 pt-2 text-xs text-[var(--accent)]" onClick={() => setOmittedPicture(null)}>添加当前封面画面</button>}
           <div className="flex items-end gap-1.5 px-2 py-2.5">
             <Tooltip label={room > 0 ? t('plugin.cut.covers.aiAddPicture') : t('plugin.cut.covers.aiTooMany').replace('{n}', String(WRITING_ATTACHMENT_LIMIT))}>
               <button type="button" aria-label={t('plugin.cut.covers.aiAddPicture')} disabled={room <= 0} onClick={() => files.current?.click()} data-cover-ai-add=""

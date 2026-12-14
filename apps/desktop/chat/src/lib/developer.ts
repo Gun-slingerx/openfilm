@@ -9,7 +9,7 @@ import { app, type DeveloperPrefs } from '../app-bridge';
 let prefs: DeveloperPrefs = { logs: false, changes: true };
 const listeners = new Set<() => void>();
 const set = (next: DeveloperPrefs) => {
-  if (next.logs === prefs.logs && next.changes === prefs.changes && next.tokenUsage === prefs.tokenUsage && JSON.stringify(next.tokenRates) === JSON.stringify(prefs.tokenRates)) return;
+  if (next.logs === prefs.logs && next.changes === prefs.changes && next.tokenUsage === prefs.tokenUsage) return;
   prefs = next;
   for (const listener of listeners) listener();
 };

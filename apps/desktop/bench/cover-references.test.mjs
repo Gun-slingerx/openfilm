@@ -94,7 +94,16 @@ test('cover references stay compact; template and image modes route, preview, ap
     assert.deepEqual(generations[1].args.ref,inputs,'retry keeps original inputs after applying a generated image');
     await page.locator('[data-cover-ai-words]').fill('标题：再次测试');await page.locator('[data-cover-ai-send]').click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-cover-ai-round="done"]').length===3);
-    assert.deepEqual(generations[2].args.ref,inputs,'new request also keeps original base');
+    assert.deepEqual(generations[2].args.ref,['assets/made/cover.png', ...inputs.slice(1)],'a new request uses the visible cover after applying');
+    await page.getByRole('button',{name:'测试切换选帧',exact:true}).click();
+    await page.getByRole('button',{name:'移除封面画面',exact:true}).click();
+    await page.getByRole('button',{name:'添加当前封面画面',exact:true}).click();
+    const currentFrame = 'covers/9x16/frame-10080-v1.jpg';
+    assert.equal(await page.locator('[data-cover-ai-composer] img').first().getAttribute('src'),'/'+currentFrame);
+    await page.locator('[data-cover-ai-words]').fill('标题：换帧后生成');
+    await page.locator('[data-cover-ai-send]').click();
+    await page.waitForFunction(()=>document.querySelectorAll('[data-cover-ai-round="done"]').length===4);
+    assert.deepEqual(generations[3].args.ref,[currentFrame, ...inputs.slice(1)],'reattaching uses the newly selected V1 frame');
     await page.route('**/api/get',route=>route.fulfill({status:503,json:{ok:false,error:'unavailable'}}));
     await page.locator('[data-cover-ai-words]').fill('标题：失败测试');await page.locator('[data-cover-ai-send]').click();
     await page.getByRole('alert').waitFor();assert.equal(asked,null);

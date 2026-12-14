@@ -79,7 +79,8 @@ test("Studio's own question: answered by the agent's model in a session of its o
   const { setChosenPaths } = await import('./agents.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'of-ask-'));
   const program = join(dir, 'dsh.mjs');
-  writeFileSync(program, `let buf = '';
+  writeFileSync(program, `if (process.env.DEEPSEEK_API_KEY !== 'sk-test-harness') process.exit(42);
+let buf = '';
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 let prompt = null;
 const configOptions = [{ id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'a',
@@ -111,7 +112,7 @@ setInterval(() => {}, 1000);
 `);
   setChosenPaths({ deepseek: program });
   try {
-    const agents = registerLocalAgentIpc({ handle: () => {} }, { trusted: () => true });
+    const agents = registerLocalAgentIpc({ handle: () => {} }, { trusted: () => true, readDeepseekKey: async () => 'sk-test-harness' });
     const image = { mimeType: 'image/jpeg', data: 'Y2FudmFz' };
     const answer = await agents.ask('deepseek', 'Translate: Hello.', undefined, { model: 'b' }, [image]);
     assert.deepEqual(JSON.parse(answer), { lines: ['Hallo.'], refused: 'cancelled', model: 'b', images: [{ type: 'image', ...image }] });

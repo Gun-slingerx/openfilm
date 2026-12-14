@@ -660,7 +660,8 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
 
   const developer = useDeveloperMode();
   const usagePrefs = useTokenUsagePrefs();
-  const project = React.useContext(ChatProjectContext);
+  const conversationProject = React.useContext(ChatProjectContext);
+  const project = entry.logProjectPath ?? conversationProject;
 
   return (
     <div data-turn-footer="" className={`-mt-1.5 flex min-h-6 flex-wrap min-w-0 items-center gap-1.5 text-[11.5px] text-[var(--text-faint)] group-hover/reply:opacity-100 ${usagePrefs.tokenUsage ? '' : HOVER_LINE}`}>

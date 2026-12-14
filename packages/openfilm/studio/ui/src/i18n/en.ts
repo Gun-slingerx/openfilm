@@ -2332,6 +2332,7 @@ export const en = {
       parts: { volcengine: 'Ark: Seedance video and Seedream pictures (Ark API key)', doubao: 'Doubao Speech: voice-over, transcription, sound effects and music (Speech API key)' },
       included: 'Available',
       about: {
+        deepseek: 'For DeepSeek Harness in chat. Choose a model ending in “· DeepSeek” to use this key. DeepSeek Account continues to use your signed-in account.',
         openfilm: 'CutFlow\'s own service. Connect your CutFlow account once and make voice-over, music, sound, transcripts, pictures and video with leading models, paid from your CutFlow balance: no other accounts or keys.',
       },
       addProvider: 'Add a provider',

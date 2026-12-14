@@ -24,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
 import { appIconIn } from '../../../src/skills.mjs';
 import openfilm, { runsAt } from './openfilm.mjs';
+import { deepseek, deepseekChanges } from './deepseek.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
 import { catalogOf, defaultOf, wayOf } from './catalog.mjs';
@@ -35,14 +36,13 @@ import { programServices } from '../service-programs.mjs';
  * @typedef {import('../http.mjs').Req} Req @typedef {import('../http.mjs').Res} Res
  */
 
-/** The kernel's own two: the OpenFilm account (its credits) and Local services, which takes no key. */
-const KERNEL = [openfilm, local];
+const KERNEL = [openfilm, deepseek, local];
 /**
  * The plugins that bring a service (src/plugins.mjs `service`), by id: what their manifests say (its name by
  * language, what it is, its website, the service it is shown with, whether it comes with OpenFilm) before any code runs.
  */
 const DECLARED = new Map(PLUGINS.flatMap((p) => (p.service ? [[p.id, p]] : [])));
-/** The services: OpenFilm's own from their plugins (servicesReady), then the kernel's two. */
+/** The services: OpenFilm's own from their plugins (servicesReady), then the built-ins. */
 const BASE = [...KERNEL];
 /**
  * Those, then the ones the person added (added.mjs) and those the person's plugins bring (each run by its plugin's
@@ -472,6 +472,7 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
         if (!envKey(provider)) throw new HttpError(400, `${provider.env} is not set here`);
         await provider.refresh?.();
         await changeSettings((s) => { on(s); });
+        if (provider === deepseek) deepseekChanges.emit('change');
         return json(res, 200, await state());
       }
       let key;
@@ -479,10 +480,12 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       await provider.refresh?.();
       /* one that takes no key at all (`ready`) is connected again by being on, with nothing kept */
       await changeSettings((s) => { if (!provider.ready) s.keys[provider.id] = key; on(s); });
+      if (provider === deepseek) deepseekChanges.emit('change');
       return json(res, 200, await state());
     }
     if (req.method === 'DELETE') {
       await signOutOf(provider, null);
+      if (provider === deepseek) deepseekChanges.emit('change');
       return json(res, 200, await state());
     }
   }

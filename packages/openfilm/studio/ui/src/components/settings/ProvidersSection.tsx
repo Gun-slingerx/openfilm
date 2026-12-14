@@ -170,8 +170,10 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
         )} />
       )}
       <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : (parts ?? [provider]).map((p) => providerAbout(p, language) ?? t(`settings.providers.about.${p.id}`)).join(' ')}</p>
-      <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
-      <ProviderMakes provider={provider} kinds={kinds} />
+      {provider.verbs.length > 0 && <>
+        <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
+        <ProviderMakes provider={provider} kinds={kinds} />
+      </>}
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
     </Card>
   );

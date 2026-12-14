@@ -29,7 +29,7 @@ import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
-import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
+import { registerLocalAgentIpc, waitForAgentRecord } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
@@ -769,6 +769,9 @@ async function runStudio(env) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  next.child.on('message', (message) => {
+    if (message?.type === 'deepseek:changed') localAgents?.refreshSkills('deepseek');
+  });
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
   /* the first time, the tabs; a Studio started again: each page stays where it was */
@@ -941,6 +944,7 @@ async function start() {
   });
   /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
   registerChatIpc(ipcMain, {
+    waitForRecord: waitForAgentRecord,
     trusted: fromPage,
     projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
     dataDir: DATA,
@@ -1227,6 +1231,7 @@ async function start() {
     } });
   }
   localAgents = registerLocalAgentIpc(ipcMain, {
+    readDeepseekKey: async () => studio?.readDeepseekKey() ?? null,
     trusted: fromPage,
     log,
     /* Studio refuses to delete a project an agent is working in */

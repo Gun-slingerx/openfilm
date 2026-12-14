@@ -100,6 +100,23 @@ export async function keepAgentRecord({ agent, sessionId, cwd, turnId, from, to,
   }
 }
 
+/** The recorder can finish after the reply reaches the window. */
+const pendingRecords = new Map();
+const recordKey = (cwd, turnId) => JSON.stringify([resolve(cwd), turnId]);
+export function waitForAgentRecord(cwd, turnId) {
+  return pendingRecords.get(recordKey(cwd, turnId));
+}
+
+function queueAgentRecord(options) {
+  if (!RECORDED_AGENTS.includes(options.agent) || !options.sessionId || !options.turnId) return;
+  const key = recordKey(options.cwd, options.turnId);
+  const pending = keepAgentRecord(options);
+  pendingRecords.set(key, pending);
+  void pending.finally(() => {
+    if (pendingRecords.get(key) === pending) pendingRecords.delete(key);
+  });
+}
+
 /**
  * The model that answered a Copilot turn from `from` (ms), as its own record names it, for a session that names none:
  * read once its last usage record has had time to reach the file, as keepAgentRecord waits. Null for any other agent
@@ -166,11 +183,15 @@ export function agentProblem(entry, step, e, turnId = null) {
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`) and OpenFilm's own tools there, the
  * plugins' actions (`actionsDoorFor`).
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
- *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
+ *           readDeepseekKey?: () => Promise<string | null>, harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
  *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, readDeepseekKey = async () => null, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+  const agentEnv = async (agent) => {
+    const key = agent === 'deepseek' ? await readDeepseekKey() : null;
+    return key ? { ...env, DEEPSEEK_API_KEY: key } : env;
+  };
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -255,7 +276,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     let session;
     try {
       let options = null;
-      session = new AgentSession({ agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
+      session = new AgentSession({ agent, cwd: probeFolder(), binDir, fallbackDir, env: await agentEnv(agent), harness: await harnessFor(agent), forget: true,
         onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') options = update.configOptions ?? null; } });
       let info = await session.start();
       if (options) info = { ...info, configOptions: options };
@@ -302,7 +323,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
-        env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
+        env: { ...await agentEnv(agent), OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),
@@ -430,7 +451,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
-      void keepAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
+      queueAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
       /* the page that asked may be gone (reloaded): say it on the channel too */
       if (!entry.sender.isDestroyed()) entry.sender.send('desktop:local-agents:event', { key, kind: 'done', turnId: meta.turnId, ...result });
       /* done or stopped by an error, for a notification while the window is not in front; not one the person stopped */
@@ -475,7 +496,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     if (entry.adopted) {
       entry.adopted.write('done', { ok: true, unprompted: true });
       entry.adopted.end();
-      void keepAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: entry.adopted.turnId, from: entry.adopted.from, to: Date.now(), agentLog: entry.session?.opened?.log, log });
+      queueAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: entry.adopted.turnId, from: entry.adopted.from, to: Date.now(), agentLog: entry.session?.opened?.log, log });
     }
     entry.adopted = null;
     if (typeof opts?.turnId === 'string') {
@@ -554,7 +575,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   return {
     /** Quiet sessions for the shared background catalog; never reused by a conversation. */
     openProbeSession: async (agent, onOptions) => new AgentSession({
-      agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
+      agent, cwd: probeFolder(), binDir, fallbackDir, env: await agentEnv(agent), harness: await harnessFor(agent), forget: true,
       onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
     }),
     isBusy: () => activePrompts > 0,
@@ -575,7 +596,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       if (!isChatAgent(agent)) throw new Error(`Unknown agent: ${String(agent)}`);
       let said = '';
       const session = new AgentSession({
-        agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), answerOnly: true, forget: true,
+        agent, cwd: probeFolder(), binDir, fallbackDir, env: await agentEnv(agent), harness: await harnessFor(agent), answerOnly: true, forget: true,
         onUpdate: (update) => {
           if (update?.sessionUpdate !== 'agent_message_chunk' || update.content?.type !== 'text' || !update.content.text) return;
           said += update.content.text;

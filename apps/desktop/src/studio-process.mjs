@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { startStudio, vaultSealer } from 'openfilm/server';
-import { desktopAccount } from 'openfilm/desktop-account';
+import { desktopAccount, deepseekKey, deepseekChanges } from 'openfilm/desktop-account';
 import { launch } from 'openfilm/browser';
 import { recordProblem } from 'openfilm/problems';
 import { nodeProgram } from 'openfilm/node-program';
@@ -64,6 +64,7 @@ const asking = new Map();
 const hearing = new Map();
 /** the folders being let go of before a rename, by id */
 const releasing = new Map();
+deepseekChanges.on('change', () => send({ type: 'deepseek:changed' }));
 parent.on('message', ({ data }) => {
   if (data?.type === 'quit') void stop();
   if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
@@ -71,7 +72,8 @@ parent.on('message', ({ data }) => {
   if (data?.type === 'answer') asking.get(data.id)?.(data);
   if (data?.type === 'released') releasing.get(data.id)?.();
   if (data?.type === 'account:read') {
-    void desktopAccount({ fresh: data.fresh === true, strict: true }).then(
+    const result = data.agent === 'deepseek' ? deepseekKey() : desktopAccount({ fresh: data.fresh === true, strict: true });
+    void result.then(
       (account) => send({ type: 'account', id: data.id, account }),
       () => send({ type: 'account', id: data.id, error: 'The CutFlow account could not be read.' }),
     );

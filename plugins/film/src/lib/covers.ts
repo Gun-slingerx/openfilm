@@ -104,7 +104,7 @@ export const COVER_COLORS: string[] = [
  * player showed it), in seconds; null for none.
  */
 export function frameMoment(src: string | undefined): number | null {
-  const m = /(?:^|\/)frame-(\d+)(?:-q)?\.jpg$/.exec(src ?? '');
+  const m = /(?:^|\/)frame-(\d+)(?:-q|-v1)?\.jpg$/.exec(src ?? '');
   return m ? Number(m[1]) / 1000 : null;
 }
 
@@ -113,7 +113,7 @@ export const isQuickFrame = (src: string | undefined): boolean => /(?:^|\/)frame
 
 /** A clip that is a cover's picture (a moment of the film, a picture, a color), as the server names it. */
 export const isCoverPicture = (c: { id?: string; src: string }): boolean =>
-  c.id === 'frame' || /(?:^|\/)(frame-\d+(?:-q)?\.jpg|color-[0-9a-f]+\.html)$/.test(c.src);
+  c.id === 'frame' || /(?:^|\/)(frame-\d+(?:-q|-v1)?\.jpg|color-[0-9a-f]+\.html)$/.test(c.src);
 /** A clip that is a cover's look. */
 export const isCoverLook = (c: { id?: string; src: string }): boolean => c.id === 'look' || /^look-[^/]+\.html$/.test(c.src);
 

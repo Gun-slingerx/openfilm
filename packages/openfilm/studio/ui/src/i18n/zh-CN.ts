@@ -2331,6 +2331,7 @@ export const zhCN: Words = {
       parts: { volcengine: '方舟：Seedance 视频和 Seedream 图片（方舟 API Key）', doubao: '豆包语音：配音、语音识别、音效和音乐（语音 API Key）' },
       included: '支持',
       about: {
+        deepseek: '用于对话中的 DeepSeek Harness。保存后选择名称以「· DeepSeek」结尾的模型。DeepSeek Account 仍使用登录账号。',
         openfilm: 'CutFlow 自己的服务。连接一次 CutFlow 账号，就能用领先的模型生成配音、音乐、音效、文字稿、图片和视频，从 CutFlow 余额扣费，不需要别的账号或 key。',
       },
       addProvider: '新增服务商',

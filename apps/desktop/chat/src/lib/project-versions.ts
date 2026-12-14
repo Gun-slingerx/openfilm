@@ -10,6 +10,8 @@ import { readBalance, type Balance, type TurnBalance } from './balance.ts';
  */
 export interface ProjectVersionEntry {
   assetId: string;
+  /** The timeline folder where this turn wrote its logs. */
+  logProjectPath?: string;
   /** Turns that made a film get a version (v1..vN); a turn that only talked has none. */
   label: string;
   title: string;
@@ -90,7 +92,7 @@ function statusOf(asset: Turn, hasFilm: boolean): ProjectVersionEntry['status'] 
 }
 
 export function deriveProjectTurns(
-  turns: Turn[],
+  turns: Array<Turn & { document?: { path: string } }>,
   videos: LibraryVideo[],
   selectedId: string | null,
 ): ProjectVersionEntry[] {
@@ -104,6 +106,7 @@ export function deriveProjectTurns(
     const fileChanges = readFileChanges((asset as Turn & TurnFileChanges).fileChanges);
     return {
       assetId: asset.id,
+      ...(asset.document?.path ? { logProjectPath: asset.document.path } : {}),
       label: film ? `v${filmCount}` : '',
       title: asset.prompt,
       prompt: asset.prompt,

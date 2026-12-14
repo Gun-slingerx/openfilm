@@ -1,5 +1,6 @@
 // @ts-check
 /** The desktop main process's view of the same account Services uses. Never served to an editor page. */
+export { deepseekKey, deepseekChanges } from './providers/deepseek.mjs';
 import { providerKey, readSettings } from './keys.mjs';
 import { signInState } from './sign-in.mjs';
 import openfilm from './providers/openfilm.mjs';

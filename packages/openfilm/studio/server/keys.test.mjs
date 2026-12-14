@@ -266,3 +266,27 @@ test('every service is the person\'s, as Settings › Services lists them: none 
   assert.equal(state.installed, undefined, 'no list of the ones installed');
   assert.equal((await api('/api/providers/fal/install', { method: 'PUT' })).status, 404, 'nothing to install');
 });
+
+test('DeepSeek service changes reach the desktop privately and leave media choices alone', async () => {
+  const { deepseekKey, deepseekChanges } = await import('./account.mjs');
+  const before = await readSettings();
+  let changes = 0;
+  const changed = () => { changes++; };
+  deepseekChanges.on('change', changed);
+  try {
+    for (const key of ['sk-test-deepseek-1111', 'sk-test-deepseek-2222', null]) {
+      const response = await api('/api/providers/deepseek/key', key ? { method: 'PUT', body: { key } } : { method: 'DELETE' });
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      assert.ok(!body.includes('sk-test-deepseek'));
+      const row = JSON.parse(body).providers.find(p => p.id === 'deepseek');
+      assert.deepEqual(row.verbs, []);
+      assert.equal(row.last4, key?.slice(-4) ?? null);
+      assert.equal(await deepseekKey(), key);
+    }
+    assert.equal(changes, 3);
+    assert.deepEqual((await readSettings()).use, before.use);
+  } finally {
+    deepseekChanges.off('change', changed);
+  }
+});

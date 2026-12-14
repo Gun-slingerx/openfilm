@@ -65,16 +65,11 @@ export async function withAgentRecord(found, prompt = null) {
  * system's notifications of a turn done, stopped or waiting while the window is not in front (off until enabled;
  * turn-notices.mjs).
  */
-export function validTokenRates(value) {
-  return value && ['input', 'output', 'cached'].every(k => (value[k] === null || (typeof value[k] === 'number' && Number.isFinite(value[k]) && value[k] >= 0)))
-    ? { input: value.input, output: value.output, cached: value.cached } : null;
-}
-
 export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
-    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tokenUsage: raw.tokenUsage === true, tokenRates: validTokenRates(raw.tokenRates) };
-  } catch { return { developer: false, changes: true, notify: false, tokenUsage: false, tokenRates: null }; }
+    return { developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true, tokenUsage: raw.tokenUsage === true };
+  } catch { return { developer: false, changes: true, notify: false, tokenUsage: false }; }
 }
 
 /** how many turns' snapshots are kept at once: one per running turn, and a few whose end was never asked about */
@@ -87,12 +82,13 @@ const TURNS_WAIT_MS = 1500;
  * @param {{ trusted: (event: any) => boolean, projects: () => Promise<string[]>, dataDir: string,
  *           reveal: (path: string) => void, trash: (path: string) => Promise<void>,
  *           tell: (channel: string, value: unknown) => void, log: (line: string) => void,
+ *           waitForRecord?: (dir: string, turnId: string) => Promise<unknown> | undefined,
  *           turns: { keep: (dir: string, turnId: string, body: { agent?: string, session?: string, files: unknown[] }) => Promise<unknown>,
  *                    undo: (dir: string, turnId: string) => Promise<{ restored: number, missed: string[], kept: string[] }>,
  *                    list: (dir: string) => Promise<{ turn: string, undone: boolean }[]> } }} opts
  *   `turns`: Studio's record of the project's turns (its history/turns routes); an error's `code` 'gone': none kept
  */
-export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, tell, log, turns }) {
+export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, tell, log, turns, waitForRecord = () => undefined }) {
   /* the projects Studio has, asked again when a path is not among them (a project opened a moment ago) */
   let known = new Set();
   const project = async (path) => {
@@ -141,6 +137,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   let usageQueue = Promise.resolve();
   handle('desktop:chat:usage', async ({ project: path, turnId }) => {
     const dir = await project(path);
+    await waitForRecord(dir, turnId);
     const key = JSON.stringify([dir, turnId]);
     const read = async () => {
       const cached = usageCache.get(key);
@@ -247,7 +244,6 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:prefs:set', async (next) => {
     const prefs = { ...read() };
     for (const key of ['developer', 'changes', 'notify', 'tokenUsage']) if (typeof next[key] === 'boolean') prefs[key] = next[key];
-    if ('tokenRates' in next) prefs.tokenRates = validTokenRates(next.tokenRates);
     if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
     writeFileSync(file, `${JSON.stringify(prefs, null, 2)}\n`);
     tell('desktop:prefs', prefs);

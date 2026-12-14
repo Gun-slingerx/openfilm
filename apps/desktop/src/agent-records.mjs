@@ -34,9 +34,10 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { LOGGED_AGENTS, agentLogCalls } from './agent-logs.mjs';
+import { deepseekRecordCalls } from './deepseek-records.mjs';
 
 /** The agents whose records (or logs) are read. */
-export const RECORDED_AGENTS = Object.freeze(['claude', 'codex', 'kimi', 'copilot', ...LOGGED_AGENTS]);
+export const RECORDED_AGENTS = Object.freeze(['claude', 'codex', 'kimi', 'copilot', 'deepseek', ...LOGGED_AGENTS]);
 
 /** a record longer than this is not read: one turn's requests are not worth reading hundreds of megabytes */
 const RECORD_MAX = 256 * 1024 * 1024;
@@ -583,6 +584,10 @@ export function agentRecordCalls({ agent, sessionId, cwd, from, to, env = {}, ho
   if (LOGGED_AGENTS.includes(agent)) {
     const read = agentLogCalls({ agent, sessionId, log, from, to });
     return read ? { file: read.file, calls: read.calls.map((c) => ({ ...c, source: { agent, file: read.file } })) } : null;
+  }
+  if (agent === 'deepseek') {
+    const read = deepseekRecordCalls({ sessionId, home, env, from, to });
+    return read ? { file: read.file, calls: read.calls.map(call => ({ ...call, source: { agent, file: read.file } })) } : null;
   }
   const file = agent === 'claude' ? findClaudeRecord({ sessionId, cwd, env })
     : agent === 'codex' ? findCodexRecord({ sessionId, env })

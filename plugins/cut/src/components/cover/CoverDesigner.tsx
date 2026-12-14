@@ -11,13 +11,7 @@ import { CoverReferences, type CoverReference } from './CoverReferences';
  * A cover is a film of one frame (plugins/film/server/covers.mjs), edited here with the edit's own parts: its film
  * (editor/use-film) on the cover's own project, drawn by the edit's Preview and picked by its FilmStageSelect.
  *
- * Quick because nothing is drawn again that the edit has: the picture the edit was showing is there at once
- * (`film.instant`); the strip's pictures are the timeline's (the clips' own where it has none); a moment being picked is
- * shown by the edit's own player, lifted over the cover (`film.player`) with the template over it, and taken as it shows
- * it (a quick picture, `frame-<ms>-q.jpg`), the film drawn again sharp at the cover's size only once the design is set.
- * And nothing waits on what is being done: each step is done once the one before it is, shown where it is done (a
- * spinner on its card), the rest of the design there to use meanwhile; a moment picked stays on the cover as the player
- * shows it while it is written.
+ * Dragging uses V1 clip thumbnails. The selected frame is rendered at cover quality from the V1 timeline.
  */
 import React from 'react';
 import { useLanguage, useLibraryIndex, useT } from 'openfilm/studio/react';
@@ -32,7 +26,7 @@ import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageC
 import { ConfirmDialog, LargeDialog, Toast, useToast } from 'openfilm/studio/ui';
 import { coverClock, CoverActionBar, CoverCanvasTools, CoverFooter, CoverTopBar, type CoverLayer } from './CoverChrome';
 import { CoverStrip } from './CoverStrip';
-import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
+import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } from './CoverAdd';
 import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
 import { lockedCoverPlan } from './LockedCoverPlan';
@@ -53,27 +47,9 @@ import {
 /** A cover of the film, opened here: its folder and the project it is edited as. */
 type Open = { folder: string; id: string };
 type Stage = { w: number; h: number };
-type Rect = { left: number; top: number; width: number; height: number };
 
 /** How the design says what happened: its own toast, in its window (the edit's is under the windows over it). */
 export type CoverSay = { show: (message: string) => void; showError: (message: string) => void };
-
-/** Where the edit's player is shown over the cover while a moment is picked: its box on screen, and what of it is seen. */
-export type CoverLivePlace = Rect & { clip: string };
-
-/** The edit's own player, as the design uses it (components/ProjectView). */
-export interface CoverPlayer {
-  /** the film at a moment, quickly (a drag) */
-  show: (seconds: number) => void;
-  /** the film at a moment, drawn exactly */
-  exact: (seconds: number) => Promise<void>;
-  /** back at the edit's playhead */
-  back: () => void;
-  /** lifted over the cover at that place (null: back in the edit) */
-  place: (place: CoverLivePlace | null) => void;
-  /** a part of the window as it is on screen (the app's), a JPEG as a data URL; null where it cannot be taken */
-  capture: ((rect: { x: number; y: number; width: number; height: number }) => Promise<string | null>) | null;
-}
 
 /** What the edit gives the design of its film. */
 export interface CoverFilm {
@@ -86,9 +62,8 @@ export interface CoverFilm {
   frameAt: (ms: number, w: number, stepMs?: number) => string | null;
   /** where the main track's shots start (ms) */
   shots: readonly number[];
-  /** what the cover shows at once, while it is made or read: the picture the edit's viewer was showing, or the cover's own */
+  /** what the cover shows at once, while it is made or read: a V1 frame or the saved cover */
   instant: string | null;
-  player: CoverPlayer;
 }
 
 export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
@@ -156,8 +131,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
     const { project: opened } = await coversApi.open(projectId, folder);
     setOpen({ folder, id: opened.id });
   }, [projectId]);
-  /* opened: the film's main cover, else its first, else one made in the film's own shape with the film at the playhead
-     (as the edit's viewer showed it, when the app took its picture: there at once) */
+  /* Open the saved cover, or take a V1 frame at the playhead for a new cover. */
   React.useEffect(() => {
     let live = true;
     void (async () => {
@@ -168,8 +142,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
       if (first) { firstOpened.current = first; await openFolder(first); return; }
       setMaking(filmShape.id);
       const at = Math.max(0, Math.min(film.ms - 1, film.atMs)) / 1000;
-      const still = film.instant?.startsWith('data:image/') ? film.instant : undefined;
-      const { folder } = await coversApi.make(projectId, { name: filmShape.id, stage: { w: filmShape.w, h: filmShape.h }, ...(film.ms > 0 ? { at, ...(still ? { still } : {}) } : {}) });
+      const { folder } = await coversApi.make(projectId, { name: filmShape.id, stage: { w: filmShape.w, h: filmShape.h }, ...(film.ms > 0 ? { at } : {}) });
       design.current.set(folder, null);
       firstOpened.current = folder;
       if (!live) return;
@@ -552,45 +525,14 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
   };
 
-  /* ── a moment of the film picked: the edit's own player lifted over the cover shows it as it is dragged, the template
-     over it; let go, it is taken as the player shows it (the app's picture of it) and written while the person goes on,
-     the player kept over the cover until the cover has drawn it, then back in the edit. A moment picked meanwhile is
-     taken instead of the one before; nothing else waits on it. ── */
+  /* Preview V1 while dragging, then take the selected frame at full quality. */
   const area = React.useRef<HTMLDivElement>(null);
-  const canvasEl = () => area.current?.querySelector<HTMLElement>('[data-cover-canvas]') ?? null;
   const [live, setLive] = React.useState<number | null>(null);
-  const [liveRect, setLiveRect] = React.useState<Rect | null>(null);
-  /* where the player is not lifted (no place for it): the strip's own picture there, over the cover */
   const [liveStill, setLiveStill] = React.useState<string | null>(null);
   const [taking, setTaking] = React.useState<number | null>(null);
-  const lift = (): Rect | null => {
-    const c = canvasEl();
-    if (!c) return null;
-    const r = c.getBoundingClientRect();
-    if (!(r.width > 0 && r.height > 0)) return null;
-    const f = outer.stage;
-    const k = Math.max(r.width / f.w, r.height / f.h);
-    const w = Math.ceil(f.w * k), h = Math.ceil(f.h * k);
-    const left = Math.round(r.left + (r.width - w) / 2), top = Math.round(r.top + (r.height - h) / 2);
-    const x = Math.max(0, r.left - left), y = Math.max(0, r.top - top);
-    outer.player.place({ left, top, width: w, height: h, clip: `inset(${y}px ${Math.max(0, left + w - r.right)}px ${Math.max(0, top + h - r.bottom)}px ${x}px)` });
-    const rect = { left: r.left, top: r.top, width: r.width, height: r.height };
-    setLiveRect(rect);
-    return rect;
-  };
-  const lifted = React.useRef<Rect | null>(null);
-  const showAt = (s: number) => {
-    setLive(s);
-    outer.player.show(s);
-    if (!lifted.current) setLiveStill(outer.frameAt(s * 1000, 960, 100));
-  };
-  const drop = () => {
-    if (lifted.current) outer.player.place(null);
-    outer.player.back();
-    lifted.current = null;
-    setLive(null);
-    setLiveRect(null);
-    setLiveStill(null);
+  const showAt = (seconds: number) => {
+    setLive(seconds);
+    setLiveStill(outer.frameAt(seconds * 1000, 960, 100));
   };
   /* pressed on the strip, until let go; the moment asked for last, not taken yet; whether one is being taken */
   const pressing = React.useRef(false);
@@ -598,14 +540,14 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
   const takingNow = React.useRef(false);
   const press = (s: number) => {
     pressing.current = true;
-    if (!lifted.current) lifted.current = lift();
     showAt(s);
   };
-  /* nothing pressed, asked for or being taken: the player goes back */
+  /* Show the cover again when frame selection settles. */
   const settle = () => {
     if (takingNow.current || pressing.current || wanted.current != null) return;
     setTaking(null);
-    drop();
+    setLive(null);
+    setLiveStill(null);
   };
   const take = (s: number) => {
     wanted.current = s;
@@ -617,17 +559,9 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
         while (wanted.current != null) {
           const at = wanted.current;
           wanted.current = null;
-          if (!lifted.current) lifted.current = lift();
           showAt(at);
-          await outer.player.exact(at); // eslint-disable-line no-await-in-loop
-          /* another moment asked for, or the strip pressed again, meanwhile: not this one */
+          const { clip } = await coversApi.frame(projectId, here, at); // eslint-disable-line no-await-in-loop
           if (wanted.current != null || pressing.current) continue;
-          const r = lifted.current;
-          // eslint-disable-next-line no-await-in-loop
-          const still = r && outer.player.capture ? await outer.player.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => null) : null;
-          if (wanted.current != null || pressing.current) continue;
-          const { clip } = await coversApi.frame(projectId, here, at, still ?? undefined); // eslint-disable-line no-await-in-loop
-          if (wanted.current != null) continue;
           await putPicture(clip, 'plugin.cut.covers.stepFrame'); // eslint-disable-line no-await-in-loop
           await drawnNow(); // eslint-disable-line no-await-in-loop
         }
@@ -643,7 +577,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     if (s != null) take(s);
     else settle();
   };
-  React.useEffect(() => () => { if (lifted.current) outer.player.place(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const local = (file: File) => job('picture', async () => {
     const picture = await coversApi.upload(projectId, file);
@@ -798,7 +731,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     const next = withPropValue(had.overrides as FilmOverride[] | undefined, p, v);
     void edit([{ op: 'fields', clip: had.id, fields: { overrides: next?.length ? next : null } } as never], 'plugin.cut.covers.stepWords');
   };
-  const nowWords = Object.fromEntries(lookWords.flatMap((p) => { const v = propValue(lookNow!.clip.overrides as FilmOverride[] | undefined, p); return typeof v === 'string' ? [[p.name, v]] : []; }));
 
   /* ── what is picked: done to over the cover, changed on the right ── */
   const pickedLoc = held[0] ?? picked?.clipLoc ?? null;
@@ -985,7 +917,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
               ) : null}
             </Preview>
           ) : null}
-          {liveStill && live != null ? <img src={liveStill} alt="" draggable={false} className="pointer-events-none absolute inset-0 z-[7] h-full w-full object-cover" /> : null}
+          {live != null ? <div className="pointer-events-none absolute inset-0 z-[8] bg-black">{liveStill ? <img src={liveStill} alt="" draggable={false} className="h-full w-full object-cover" /> : null}</div> : null}
           {!drawn && placeholder ? <img src={placeholder} alt="" draggable={false} data-cover-placeholder="" className="pointer-events-none absolute inset-0 z-[7] h-full w-full object-cover" /> : null}
           {crop ? <CoverCropOverlay stage={stage} url={crop.url} box={crop.box} fill={crop.fill} onBox={(box) => setCrop((c) => (c ? { ...c, box } : c))} /> : null}
           {!drawn || working.includes('picture') || working.includes('make') || working.includes('crop') ? <Working /> : null}
@@ -1011,7 +943,7 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
         ai={(
           <CoverAiDesign references={references} onReferences={setReferences} projectId={projectId} looks={looks} stage={stage}
             cover={{ ratio: shape.ratio, name: t(`plugin.cut.covers.shape_${shape.id}`), where: t(`plugin.cut.covers.where_${shape.id}`) }}
-            picture={pictureNow?.clip.attrs?.['data-cover-original-src'] && pictureView ? {...pictureView, url:folderUrl(pictureNow.clip.attrs['data-cover-original-src']) ?? pictureView.url} : pictureView} picturePath={pictureNow?.clip.attrs?.['data-cover-original-src'] ? pictureFileOf({src:pictureNow.clip.attrs['data-cover-original-src']}) : pictureFile()} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} onApply={applyDesign}
+            picture={pictureView} picturePath={pictureFile()} picturePending={live != null} nowLook={lookNow ? lookIdOf(lookNow.clip.src) : null} onApply={applyDesign}
             onMakeImage={async ({ prompt, refs, pick, signal, transparent, ratio }) => {
               if (!root) throw new Error('工程尚未就绪');
               const receipt = await makeMedia(root, 'image', { out: `cover-${name}-${crypto.randomUUID()}`, prompt, ref: [...refs], ratio: ratio ?? shape.ratio, size: '2k', ...(transparent ? {transparent:true} : {}) }, pick, signal);
@@ -1026,34 +958,6 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
               if (error) throw new Error(error);
             }} />
         )} />
-      {live != null && liveRect && lookOfNow ? (
-        <LiveLook rect={liveRect} stage={stage} page={libraryLookPage(lookOfNow)} slots={lookOfNow.props} words={nowWords}
-          colors={Object.fromEntries(lookColors.map((c) => [c.var, c.value]))} />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The template over the edit's player while a moment is picked: in the page's top layer after the player (so over it),
- * where the cover is, with no ground of its own; left out of the app's picture of the player (data-capture-hide).
- */
-function LiveLook({ rect, stage, page, slots, words, colors }: {
-  rect: Rect; stage: Stage; page: string; slots: CoverLook['props']; words: Record<string, string>; colors: Record<string, string>;
-}) {
-  const el = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const node = el.current;
-    if (!node || typeof node.showPopover !== 'function') return undefined;
-    node.setAttribute('popover', 'manual');
-    /* after the player is lifted (its own effect runs after this one's first frame) */
-    const r = requestAnimationFrame(() => requestAnimationFrame(() => { try { node.showPopover(); } catch { /* shown */ } }));
-    return () => { cancelAnimationFrame(r); try { node.hidePopover(); } catch { /* not shown */ } };
-  }, []);
-  return (
-    <div ref={el} data-capture-hide="" data-cover-live-look="" aria-hidden
-      style={{ position: 'fixed', inset: 'auto', left: rect.left, top: rect.top, width: rect.width, height: rect.height, margin: 0, padding: 0, border: 0, background: 'transparent', overflow: 'hidden', pointerEvents: 'none' }}>
-      <CoverLookPreview stage={stage} picture={null} look={page} slots={slots} words={words} colors={colors} clear />
     </div>
   );
 }

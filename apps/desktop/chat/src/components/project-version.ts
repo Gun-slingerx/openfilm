@@ -8,6 +8,8 @@ import type { Balance } from '@/lib/balance';
  */
 export interface ProjectVersion {
   assetId: string;
+  /** The timeline folder where this turn wrote its logs. */
+  logProjectPath?: string;
   label: string;
   title: string;
   prompt: string;

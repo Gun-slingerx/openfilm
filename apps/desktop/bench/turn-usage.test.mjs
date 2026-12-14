@@ -20,8 +20,8 @@ test('usage switch is off by default; completed visible turns fetch once; disabl
     await page.getByText('Token：完成后统计').waitFor();
     assert.equal(await page.evaluate(()=>window.usageFixture.reads()),0);
     await page.getByText('完成', { exact: true }).click();
-    await page.getByText('输入 360 · 输出 45 Token · 预估 US$0.0008').waitFor();
-    assert.equal(await page.evaluate(()=>window.usageFixture.reads()),1);
+    await page.getByText('输入 360 · 输出 45 · 缓存读取 200 Token').waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.usageFixture.calls()), [{ project: '/fixture/timeline', turnId: 'local:fixture' }]);
     await page.getByText('开关', { exact: true }).click();
     await page.locator('[data-turn-usage]').waitFor({ state:'detached' });
     assert.deepEqual(errors,[]);

@@ -21,6 +21,8 @@ import { trimEnds } from '../lib/text-scan.mjs';
 import { recycle } from 'openfilm/kernel/server/recycle-bin';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { changeProjectFilm } from './film.mjs';
+import { trackKind } from './ops.mjs';
+import { isTextClipSrc } from './draft-texts.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 /** @typedef {import('./ops.mjs').Clip} Clip */
@@ -272,7 +274,19 @@ async function keptFilm(root, scale, run) {
   const file = join(root, FILM_FILE);
   const key = `${file}\0${(await stat(file)).mtimeMs}`;
   if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
-  if (!kept) kept = { key, scale, film: open(file, /** @type {{ root: string, playable: boolean }} */ ({ root, playable: true, scale })), queue: Promise.resolve(), timer: null };
+  if (!kept) {
+    const { value } = readFilmFile(await readFile(file, 'utf8'));
+    if (!value) throw new CoverFilmError('the film cannot be read', 422);
+    const main = value.tracks.findLast(track => !track.captions && trackKind(track) !== 'audio'
+      && track.clips.some(clip => !isTextClipSrc(clip.src)));
+    const timeline = filmHtml({
+      ...value,
+      tracks: [{ ...(main ?? {}), clips: (main?.clips ?? []).filter(clip => !isTextClipSrc(clip.src)) }],
+    });
+    // Another request may have prepared this film while we read it.
+    if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
+    kept ??= { key, scale, film: open(file, { root, playable: true, scale, timeline }), queue: Promise.resolve(), timer: null };
+  }
   const here = kept;
   if (here.timer) clearTimeout(here.timer);
   const done = here.queue.then(async () => run(await here.film));
@@ -312,7 +326,7 @@ export async function warmCovers(root, stage) {
 }
 
 /**
- * The whole film at `at` seconds as a JPEG `w` pixels wide, from the page the frames are taken from (at whatever scale
+ * The main picture track at `at` seconds as a JPEG `w` pixels wide, from the page the frames are taken from (at whatever scale
  * it is kept at): what a cover shows of the film while its moment is picked, before that moment's picture is made.
  * @param {string} root @param {unknown} at @param {unknown} w @returns {Promise<Buffer>}
  */
@@ -346,7 +360,8 @@ async function frameClip(root, abs, at, stage) {
   });
   const fill = Math.max(stage.w / meta.width, stage.h / meta.height);
   const w = Math.round(meta.width * fill), h = Math.round(meta.height * fill);
-  const name = `frame-${Math.round(at * 1000)}.jpg`;
+  // Keep a distinct URL so a previously saved composite frame is never reused from cache.
+  const name = `frame-${Math.round(at * 1000)}-v1.jpg`;
   const part = join(abs, `.${name}.part`);
   await ffmpeg(['-f', 'png_pipe', '-i', '-', '-vf', `scale=${w}:${h}:flags=lanczos`, '-frames:v', '1', '-q:v', '2', '-f', 'mjpeg', part], png);
   await rename(part, join(abs, name));
@@ -415,7 +430,7 @@ export async function makeCover(root, ask) {
       /* a moment of the film is drawn again at the new size, sharp where the copy is bigger; where it sits stays the copy's */
       for (const track of film.tracks) {
         for (const [i, clip] of track.clips.entries()) {
-          const ms = /^frame-(\d+)(?:-q)?\.jpg$/.exec(clip.src)?.[1];
+          const ms = /^frame-(\d+)(?:-q|-v1)?\.jpg$/.exec(clip.src)?.[1];
           if (ms == null) continue;
           const fresh = await frameClip(root, abs, Number(ms) / 1000, stage);
           track.clips[i] = { ...clip, src: fresh.src };

@@ -55,19 +55,45 @@ test('a cover from a moment of the film: the frame fills its stage, a look over 
   assert.equal(look.src, 'look-bold-left.html', 'the look on top, a copy of its own');
   assert.ok(existsSync(join(abs, 'look-bold-left.html')));
   assert.match(String(look.attrs?.['data-props']), /"Title"/);
-  assert.equal(frame.src, 'frame-1000.jpg');
+  assert.equal(frame.src, 'frame-1000-v1.jpg');
   /* 320 × 180 grown to cover 270 × 360: 640 × 360, centered */
   assert.deepEqual(frame.box, { x: -185, y: 0, w: 640, h: 360 });
-  assert.equal(probe(join(abs, 'frame-1000.jpg')), '640,360');
+  assert.equal(probe(join(abs, 'frame-1000-v1.jpg')), '640,360');
   assert.equal(compoundOuter(abs), compoundOuter(root), 'its files are the project\'s');
   assert.deepEqual((await listCovers(root)).map((c) => [c.folder, c.stage.w, c.stage.h]), [['covers/portrait', 270, 360]]);
+});
+
+test('taking a cover frame uses V1 without timeline overlays or captions', ffmpeg, async () => {
+  const root = project();
+  const filmFile = join(root, 'film.html');
+  const { value } = readFilmFile(readFileSync(filmFile, 'utf8'));
+  const stage = { w: 320, h: 180 };
+  const baseline = await makeCover(root, { name: 'baseline', stage, at: 0.5 });
+  mkdirSync(join(root, 'captions'));
+  writeFileSync(join(root, 'captions', 'speech.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nThese words belong to the timeline\n');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180', '-frames:v', '1', join(root, 'assets', 'blue.png')]);
+  const source = filmHtml({ ...value, tracks: [
+    { clips: [{ id: 'overlay', src: 'assets/blue.png', time: [0, 4] }] },
+    ...value.tracks,
+    { clips: [], captions: { src: 'captions/speech.vtt' } },
+  ] });
+  writeFileSync(filmFile, source);
+  const folder = await makeCover(root, { name: 'v1', stage, at: 0.5 });
+  assert.deepEqual(readFileSync(join(root, folder, 'frame-500-v1.jpg')), readFileSync(join(root, baseline, 'frame-500-v1.jpg')));
+  const selected = await coverFrame(root, folder, 1.5);
+  for (const frame of ['frame-500-v1.jpg', selected.src]) {
+    const [red, , blue] = execFileSync('ffmpeg', ['-v', 'error', '-i', join(root, folder, frame),
+      '-vf', 'scale=1:1,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-']);
+    assert.ok(red > 230 && blue < 30, 'the selected frame is red V1, without the blue overlay');
+  }
+  assert.equal(readFileSync(filmFile, 'utf8'), source);
 });
 
 test('another moment and another look for a cover already made, beside its files', ffmpeg, async () => {
   const root = project();
   const folder = await makeCover(root, { name: 'wide', stage: { w: 320, h: 180 } });
   const frame = await coverFrame(root, folder, 0.5);
-  assert.equal(frame.src, 'frame-500.jpg');
+  assert.equal(frame.src, 'frame-500-v1.jpg');
   assert.deepEqual(frame.box, { x: 0, y: 0, w: 320, h: 180 });
   const look = await coverLook(root, folder, 'poster');
   assert.equal(look.src, 'look-poster.html');
@@ -118,9 +144,9 @@ test('a cover copied to a bigger shape draws its moment of the film again, sharp
   assert.equal(copy, 'covers/vertical');
   const { doc } = readFilmFile(readFileSync(join(root, copy, 'film.html'), 'utf8'));
   const frame = doc?.tracks[0].clips[0];
-  assert.equal(frame?.src, 'frame-1000.jpg');
+  assert.equal(frame?.src, 'frame-1000-v1.jpg');
   /* 320 × 180 grown to cover 270 × 480: 853 × 480 */
-  assert.equal(probe(join(root, copy, 'frame-1000.jpg')), '853,480');
+  assert.equal(probe(join(root, copy, 'frame-1000-v1.jpg')), '853,480');
   assert.deepEqual(frame?.box, { x: -291, y: 0, w: 853, h: 480 });
 });
 
@@ -238,7 +264,7 @@ test('a moment as the editor\'s own player showed it: there at once as a quick p
   await assert.rejects(coverFrame(root, folder, 0.5, 'not a picture'));
   /* set: the moment drawn from the film at the cover's size, placed as a moment's picture is */
   assert.deepEqual(await sharpenCovers(root, [folder]), [folder]);
-  assert.equal(frameOf()?.src, 'frame-1500.jpg');
+  assert.equal(frameOf()?.src, 'frame-1500-v1.jpg');
   assert.deepEqual(frameOf()?.box, { x: -185, y: 0, w: 640, h: 360 });
   assert.deepEqual(await sharpenCovers(root, [folder]), [], 'nothing left to draw again');
 });
