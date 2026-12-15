@@ -12,6 +12,7 @@
  * is merged with the person's edits made since (person-edits.mjs) before Studio reads it for anything
  * (settleProjectFilm), so the person's edits stay.
  */
+import { detachOldCovers } from './cover-source.mjs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -151,6 +152,7 @@ export function changeProjectFilm(root, change, edit = {}) {
         const rev = revOf(text);
         remember(root, rev, text);
         filmWritten(root, current.value, made.value, rev, edit);
+        await detachOldCovers(root, current.value, made.value);
         return { ...made, text, rev, current };
       }
       if (tries >= 10) throw new EditError(`${FILM_FILE} keeps changing: try again`, 'conflict');

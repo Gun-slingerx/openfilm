@@ -177,6 +177,7 @@
     "exportMake": "Make a cover",
     "exportNone": "This film has no cover yet.",
     "exported": "{n} covers exported",
+    "mediaMissing": "Could not read the main video. Check the source file and external drive.",
     "failed": "The cover could not be made: {error}",
     "fill": "Fill",
     "layers": "Layers",

@@ -65,12 +65,14 @@ export const ProjectConversation = React.memo(function ProjectConversation({
   liveAssetId,
   liveTranscript,
   liveActive,
+  reports,
   sessionBreakAt = null,
   sessionBreakLabel = '',
   liveActivity,
   lastTurnRef,
 }: {
   turns: ProjectVersion[];
+  reports?: Map<string, React.ReactNode>;
   /** The turn running now; its process comes in live, not from disk. */
   liveAssetId: string | null;
   liveTranscript: TranscriptItem[];
@@ -115,6 +117,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
           liveActivity={live ? liveActivity : null}
           {...(rootRef ? { rootRef } : {})}
         />
+        {reports?.get(entry.assetId)}
         {sessionBreakAt === entry.assetId ? (
           <div className="flex items-center gap-2.5 py-0.5">
             <span className="h-px flex-1 bg-[var(--border)]" />
@@ -128,7 +131,7 @@ export const ProjectConversation = React.memo(function ProjectConversation({
     );
   }), [
     turns, keyOf, liveKey, liveActive, liveActivity,
-    sessionBreakAt, sessionBreakLabel, lastTurnRef,
+    reports, sessionBreakAt, sessionBreakLabel, lastTurnRef,
     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
   ]);
 

@@ -40,6 +40,21 @@
       },
       "about": "the film's format, player and engine, which the editors build on",
       "actions": {
+        "edit-plan": {
+          "title": { "en": "Apply a timeline plan", "zh-CN": "应用剪辑方案" },
+          "description": "From the target timeline folder, run without options for tracks, sources, transcript timing and instructions. Submit one --plan JSON object with base, tracks and checks. --review JSON checks selected seconds without editing.",
+          "effects": "write",
+          "command": "edit-plan",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": { "type": "object", "description": "One timeline plan, inline or a .json file" },
+              "review": { "type": "array", "items": { "type": "number" }, "description": "Finished timeline seconds to recheck" }
+            },
+            "additionalProperties": false
+          },
+          "run": "server/edit-plan.mjs#editPlan"
+        },
         "look": {
           "title": {
             "en": "Look at the film",

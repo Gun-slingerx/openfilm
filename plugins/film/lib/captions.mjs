@@ -126,7 +126,7 @@ export function cssRules(css) {
 }
 
 /** Splits a selector list at its top-level commas (not those inside `::cue(…)` or `:is(…)`). */
-function selectorList(/** @type {string} */ list) {
+export function selectorList(/** @type {string} */ list) {
   const out = [];
   let depth = 0, from = 0;
   for (let i = 0; i < list.length; i++) {
@@ -144,25 +144,64 @@ const inner = (/** @type {string} */ sel) => sel
   .replace(/:past\b/g, '.past')
   .replace(/:future\b/g, '.future');
 
+/** Shared track defaults frozen for imported cues. Only editor-generated cN ids are written here.
+ * @param {string} prelude
+ */
+export function cueGroup(prelude) {
+  return /^@cutflow-cues(?:\s+c\d+)+$/.test(prelude) ? prelude.split(/\s+/).slice(1) : [];
+}
+
+/** Keyframe names are document-wide, even inside a scoped selector. Keep the editable names in the VTT.
+ * @param {string} css @param {string} prefix
+ */
+function localAnimations(css, prefix) {
+  const names = new Set(Array.from(css.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)/gi), (m) => m[1]));
+  if (!names.size) return css;
+  return css.replace(/(@(?:-webkit-)?keyframes\s+)([\w-]+)|((?:--(?:in|loop|out)|(?:-webkit-)?animation(?:-name)?)\s*:\s*)([^;}]+)/gi,
+    (_, header, name, prop, value) => header ? header + prefix + name :
+      prop + String(value).replace(/[\w-]+/g, (word) => names.has(word) ? prefix + word : word));
+}
+
+/** Render track rules and each transferred look in disjoint sets of cues, including their keyword spans.
+ * @param {string} css @param {string} scope @returns {string}
+ */
+export function cueCss(css, scope) {
+  const rules = cssRules(css);
+  const groups = rules.filter((r) => cueGroup(r.prelude).length);
+  if (!groups.length) return renderRules(css, scope, '');
+  const selector = (/** @type {string} */ id) => `[data-cue-id="${id}"]`;
+  const ids = groups.flatMap((r) => cueGroup(r.prelude));
+  const track = rules.filter((r) => !cueGroup(r.prelude).length).map((r) => `${r.prelude} {${r.block}}`).join('\n');
+  const out = [renderRules(track, scope, `:where(:not(${ids.map(selector).join(',')}))`)];
+  for (const group of groups) {
+    const members = cueGroup(group.prelude);
+    const own = rules.filter((r) => members.some((id) => r.prelude === `::cue(#${id})`));
+    const sheet = [group.block, ...own.map((r) => `${r.prelude} {${r.block}}`)].join('\n');
+    const prefix = `cf-${scope.replace(/[^\w-]/g, '')}-${members[0]}-`;
+    out.push(renderRules(localAnimations(sheet, prefix), scope, `:where(${members.map(selector).join(',')})`));
+  }
+  return out.join('\n');
+}
+
 /**
  * A caption track's STYLE (all its blocks' CSS) for the page that draws it, inside `scope` (a selector of the
  * track's layer): `::cue` is each cue's text, `::cue(X)` the cue whose id X names or the spans inside it that X
  * matches. Rules without `::cue` (`@keyframes`, `@font-face`) are kept as they are; `@media` is read inside.
- * @param {string} css @param {string} scope @returns {string}
+ * @param {string} css @param {string} scope @param {string} filter @returns {string}
  */
-export function cueCss(css, scope) {
+function renderRules(css, scope, filter) {
   const out = [];
   for (const { prelude, block } of cssRules(css)) {
-    if (/^@media\b/i.test(prelude) || /^@supports\b/i.test(prelude)) { out.push(`${prelude} {\n${cueCss(block, scope)}\n}`); continue; }
+    if (/^@media\b/i.test(prelude) || /^@supports\b/i.test(prelude)) { out.push(`${prelude} {\n${renderRules(block, scope, filter)}\n}`); continue; }
     if (prelude.startsWith('@')) { out.push(`${prelude} {${block}}`); continue; }
     const selectors = selectorList(prelude).flatMap((sel) => {
       const m = /^(.*?)::cue(?:\((.*)\))?(.*)$/.exec(sel);
       if (!m) return [];
       const [, before, arg, after] = m;
       const lead = `${scope} ${before.trim()}`.trim();
-      if (arg == null) return [`${lead} .cue-text${after}`];
+      if (arg == null) return [`${lead} .cue-text${filter}${after}`];
       const x = inner(arg.trim());
-      return [`${lead} .cue-text:is(${x})${after}`, `${lead} .cue-text :is(${x})${after}`];
+      return [`${lead} .cue-text${filter}:is(${x})${after}`, `${lead} .cue-text${filter} :is(${x})${after}`];
     });
     if (selectors.length) out.push(`${selectors.join(',\n')} {${block}}`);
   }

@@ -177,6 +177,7 @@
     "exportMake": "Hacer una portada",
     "exportNone": "Este vídeo aún no tiene portada.",
     "exported": "{n} portadas exportadas",
+    "mediaMissing": "No se pudo leer el vídeo principal. Comprueba el archivo original y la unidad externa.",
     "failed": "No se pudo crear la portada: {error}",
     "fill": "Rellenar",
     "layers": "Capas",

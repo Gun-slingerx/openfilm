@@ -177,6 +177,7 @@
     "exportMake": "做一个封面",
     "exportNone": "这部片子还没有封面。",
     "exported": "已导出 {n} 张封面",
+    "mediaMissing": "无法读取主轨视频，请检查原素材是否存在、外接硬盘是否已连接。",
     "failed": "封面没做成：{error}",
     "fill": "铺满",
     "layers": "图层",

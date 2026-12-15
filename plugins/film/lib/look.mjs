@@ -124,11 +124,11 @@ export async function look(args, opts = {}) {
         return out;
       };
       /* an agent's shell shows nothing until the command ends: say what is being done, so a long look never looks hung */
-      if (!process.stderr.isTTY) process.stderr.write(`  drawing ${count} frames twice (${fmt(from)}–${fmt(to)}) and mixing the sound…\n`);
+      if (!opts.focus && !process.stderr.isTTY) process.stderr.write(`  drawing ${count} frames twice (${fmt(from)}–${fmt(to)}) and mixing the sound…\n`);
       const first = await pass(shuffled(times, 1), true);
-      const second = await pass(shuffled(times, 2));
+      const second = opts.focus ? null : await pass(shuffled(times, 2));
       const shots = times.map((t) => ({ t, png: first.get(t) }));
-      if (await compare(times.map((t) => [t, first.get(t), second.get(t)]), 'png')) passed.push(`${times.length} frames drawn twice, in two shuffled orders: same t, same picture`);
+      if (second && await compare(times.map((t) => [t, first.get(t), second.get(t)]), 'png')) passed.push(`${times.length} frames drawn twice, in two shuffled orders: same t, same picture`);
       if (new Set(shots.map((x) => hash(x.png))).size === 1 && shots.length > 1) warnings.push('every frame looks the same: frame(t) may not draw anything that changes with t');
       /* text cut off in two frames or more: once can be text on its way in */
       for (const [key, seen] of cut) {
@@ -136,14 +136,15 @@ export async function look(args, opts = {}) {
         const when = seen.times.sort((x, y) => x - y).map(fmt);
         warnings.push(`text cut off ${seen.why === 'edge' ? 'by the edge of the frame' : 'by its box'} at ${when.length > 4 ? `${when.slice(0, 3).join(', ')} … (${when.length} frames)` : when.join(', ')}: "${seen.text}" (${key.split('\n')[1]} in ${seen.page})`);
       }
-      await checkCuts(from, to);
+      if (!opts.focus) await checkCuts(from, to);
       await checkOverlaps();
-      const wave = await waveform(s, from, to);
+      const wave = opts.focus ? null : await waveform(s, from, to);
       const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(c.src) }));
-      const file = join(dir, several ? `${Number(from.toFixed(3))}-${fmt(to)}-${count}-moments.png` : `${Number(from.toFixed(3))}-${fmt(to)}.png`);
+      const file = join(dir, opts.focus ? `plan-${opts.focus}.png` : several ? `${Number(from.toFixed(3))}-${fmt(to)}-${count}-moments.png` : `${Number(from.toFixed(3))}-${fmt(to)}.png`);
       writeFileSync(file, await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir) })), m, from, to, wave, marks));
       files.push(file);
     }
+    if (opts.focus) return; // plan already checked durations, no full mix or per-clip probing
     sounds.push(...listSounds(s, m, span, warnings));
     if (s.loudness) sounds.push(s.loudness);
     /* --loudness: how far the mix is from the target a render or an export would bring it to */

@@ -97,8 +97,12 @@ import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
 import { namedTimelines, resolveNames, runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
-type BatchRow = { timeline: string; target: Project; state: string; turnId: string; sourceFolder?: string; sourceFiles?: string[] };
+import { filmResult, summarizeBatch, type ReportRow } from './lib/batch-report';
+import { TimelineBatchReport } from './components/TimelineBatchReport';
+type BatchRow = { result?: string; elapsedMs?: number; timeline: string; target: Project; state: string; turnId: string; sourceFolder?: string; sourceFiles?: string[] };
 type TimelineBatch = { message: ChatMessage; rows: BatchRow[] };
+const reportRows = (plan: TimelineBatch): ReportRow[] => plan.rows.map(({ timeline, target, turnId, state, result, elapsedMs }) =>
+  ({ timeline, name: target.timelineName || target.name, turnId, state, result, elapsedMs }));
 const activeBatches = new Set<string>();
 
 const NO_ITEMS: TranscriptItem[] = [];
@@ -119,7 +123,7 @@ function editingLocation(document: Project, conversation: string) {
   return [document.conversationOwner?.name ?? document.name, conversation, document.timelineName].filter(Boolean).join(' / ');
 }
 
-type ChatTurn = Turn & { document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & { batchReport?: ReportRow[]; document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -1036,7 +1040,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Active editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. Apply edits only to this timeline. This target remains fixed even if the user switches timelines. Save new media in its assets/ folder. Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
+          text: `[Active editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. Apply edits only to this timeline. This target remains fixed even if the user switches timelines. Save new media in its assets/ folder. For multi-step timeline cutting and packaging, use openfilm edit-plan in this folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue. Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
           images,
           turn,
           options: prefs,
@@ -1170,7 +1174,31 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
 
   const batchKey = JSON.stringify(['timelineBatch', projectKey, sessionId]);
   const [, refreshBatch] = React.useReducer(n => n + 1, 0);
-  const batch: TimelineBatch | null = JSON.parse(localStorage.getItem(batchKey) ?? 'null');
+  const batchText = localStorage.getItem(batchKey);
+  const batch: TimelineBatch | null = React.useMemo(() => JSON.parse(batchText ?? 'null'), [batchText]);
+  const batchRunning = activeBatches.has(batchKey);
+  const openTimeline = React.useCallback((timeline: string) => {
+    const detail: { owner: string; conversation: string; timeline: string; result?: Promise<void> } = { owner: projectKey, conversation: sessionId, timeline };
+    window.dispatchEvent(new CustomEvent('openfilm:conversation-document', { detail }));
+    void detail.result?.catch(e => setFollowUpError(String(e)));
+  }, [projectKey, sessionId]);
+  const reports = React.useMemo(() => {
+    const cards = new Map<string, React.ReactNode>();
+    if ((batchRunning || !batch || batch.rows.length < 2) && !visibleOrdered.some(turn => (turn as ChatTurn).batchReport)) return cards;
+    const records = new Map(loadLocalAgentTurns(projectKey, sessionId).map(entry => [entry.turn.id, entry]));
+    const add = (id: string, rows: ReportRow[]) => {
+      cards.set(id, <TimelineBatchReport report={summarizeBatch(rows, records)} open={openTimeline} />);
+    };
+    for (const turn of visibleOrdered as ChatTurn[]) {
+      if (turn.batchReport) add(turn.id, turn.batchReport);
+    }
+    // Also show a paused queue or the last batch from before reports were saved with turns.
+    if (!batchRunning && batch && batch.rows.length > 1) {
+      const last = batch.rows.findLast(row => records.has(row.turnId));
+      if (last && !cards.has(last.turnId)) add(last.turnId, reportRows(batch));
+    }
+    return cards;
+  }, [visibleOrdered, batch, batchRunning, projectKey, sessionId, openTimeline]);
   const [picker, setPicker] = React.useState<TimelineChoice[] | null>(null);
   const [selected, setSelected] = React.useState<string[]>([]);
   React.useEffect(() => { setSelected([]); setPicker(null); }, [sessionId]);
@@ -1197,24 +1225,49 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         }
         const prior = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
         const verifyOutput = async () => {
+          if (!row.sourceFolder && plan.rows.length === 1) return true;
+          const response = await fetch(timelinesUrl + '/' + encodeURIComponent(row.timeline) + '/film').catch(() => null);
+          if (!response?.ok && !row.sourceFolder) return true;
+          if (!response?.ok) throw new Error('无法验证「' + row.target.timelineName + '」的剪辑结果，请重试核验。');
+          const film = await response.json().catch(() => null);
+          if (Array.isArray(film?.value?.tracks)) row.result = await filmResult(film.value.tracks, async src => {
+            const file = await fetch('/api/plugins/film/projects/' + encodeURIComponent(row.target.id) + '/caption-tracks/file?src=' + encodeURIComponent(src));
+            if (!file.ok) throw new Error('无法读取字幕');
+            return (await file.json()).text;
+          });
           if (!row.sourceFolder) return true;
-          const response = await fetch(timelinesUrl + '/' + encodeURIComponent(row.timeline) + '/film');
-          if (!response.ok) throw new Error('无法验证「' + row.target.timelineName + '」的剪辑结果，请重试核验。');
-          const film = await response.json();
-          if (!film.value?.tracks?.some((track: {clips?: {src:string}[]}) => track.clips?.some(clip => /\.(mp4|mov|m4v|mkv|avi|webm|mts|m2ts)(?:[?#].*)?$/i.test(clip.src)))) {
+          if (!film?.value?.tracks?.some((track: {clips?: {src:string}[]}) => track.clips?.some(clip => /\.(mp4|mov|m4v|mkv|avi|webm|mts|m2ts)(?:[?#].*)?$/i.test(clip.src)))) {
             throw new Error('「' + row.target.timelineName + '」尚未生成视频剪辑，批次已暂停，不会标记全部完成。');
           }
           return true;
         };
         if (prior?.turn.status === 'ready') return verifyOutput();
         if (prior) row.turnId = makeLocalAgentTurnId();
+        const started = Date.now();
         row.state = '执行中'; save();
         const source = row.sourceFolder ? '\n本子任务唯一素材分组：' + row.sourceFolder + '。素材文件：' + JSON.stringify(row.sourceFiles) + '。其他组由后续子任务处理，不要混剪。若本时间线已完成该组，仅核对并沿用，不重新识别、粗剪或重复添加字幕音效。' : '';
         const instruction = plan.message.instruction + source + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
-        await sendMessage({ ...plan.message, instruction, id: row.turnId }, plan.message.files, undefined, row.target);
+        const scope = plan.rows.length > 1 ? '仅汇报本条时间线的剪辑结果，不评价其他时间线是否改动，整批结果由 CutFlow 统一汇总。' : '';
+        try {
+          await sendMessage({ ...plan.message, instruction: instruction + scope, id: row.turnId }, plan.message.files, undefined, row.target);
+        } finally {
+          row.elapsedMs = (row.elapsedMs ?? 0) + Math.max(0, Date.now() - started);
+        }
         const result = loadLocalAgentTurns(projectKey, sessionId).find(e => e.turn.id === row.turnId);
         return result?.turn.status === 'ready' && await verifyOutput();
       }, save);
+      if (plan.rows.length > 1 && plan.rows.every(row => row.state === '已完成')) {
+        const id = plan.rows.at(-1)!.turnId;
+        // The file diff also saves this turn. Let it finish before attaching the report.
+        await fileComparisons.current.get(id)?.catch(() => {});
+        const saved = loadLocalAgentTurns(projectKey, sessionId).find(entry => entry.turn.id === id);
+        if (saved) {
+          const batchReport = reportRows(plan);
+          const updated: ChatTurn = { ...saved.turn, batchReport };
+          saveLocalAgentTurn(projectKey, updated, saved.items);
+          setTurns(list => list.map(turn => turn.id === id ? { ...turn, batchReport } : turn));
+        }
+      }
     } catch (e) { setFollowUpError(String(e)); }
     finally { activeBatches.delete(batchKey); refreshBatch(); }
   }
@@ -1706,6 +1759,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                               <LiveConversation
                                 store={liveStore}
                                 turns={opLog}
+                                reports={reports}
                                 liveAssetId={isActive(asset) ? asset!.id : null}
                                 liveActive={active}
                                 liveActivity={activity}
@@ -1752,11 +1806,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                     <button type="button" disabled={!documentReady} onClick={() => picker ? setPicker(null) : void readChoices().then(setPicker).catch(e => setFollowUpError(String(e)))}>@时间线{selected.length ? ' · ' + selected.length : ''}</button>
                     {picker?.map(c => <label className="ml-2" key={c.id}><input type="checkbox" checked={selected.includes(c.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids,c.id] : ids.filter(id => id !== c.id))} /> {c.name}</label>)}
                     {!selected.length && namedTimelines(followUp).length > 1 && <span className="ml-2">{namedTimelines(followUp).join(' → ')}</span>}
-                    {batch?.rows.map(row => <div key={row.turnId}><button type="button" className="hover:underline" onClick={() => {
-                      const detail: { owner: string; conversation: string; timeline: string; result?: Promise<void> } = { owner: projectKey, conversation: sessionId, timeline: row.timeline };
-                      window.dispatchEvent(new CustomEvent('openfilm:conversation-document', { detail }));
-                      void detail.result?.catch(e => setFollowUpError(String(e)));
-                    }}>{row.target.timelineName}</button>{row.sourceFolder ? `（${row.sourceFolder.split('/').at(-1)}）` : ''} · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
+                    {batch?.rows.map(row => <div key={row.turnId}><button type="button" className="hover:underline" onClick={() => openTimeline(row.timeline)}>{row.target.timelineName}</button>{row.sourceFolder ? `（${row.sourceFolder.split('/').at(-1)}）` : ''} · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
                     {batch?.rows.some(r => r.state !== '已完成') && !activeBatches.has(batchKey) && <button type="button" onClick={() => void runBatch(batch)}>继续未完成的时间线</button>}
                   </div>
                   {active && asset?.document && <div className="truncate text-xs text-[var(--text-muted)]" data-running-target>

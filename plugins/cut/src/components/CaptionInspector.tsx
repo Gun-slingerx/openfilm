@@ -13,7 +13,7 @@
  */
 import React from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
-import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
+import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, inheritedCueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
 import { captionLookVars, CaptionPresets, useSavedLooks } from '@openfilm/film/page';
 import { appHost as studioHost } from 'openfilm/studio';
 import { useLanguage, useT } from 'openfilm/studio/react';
@@ -82,7 +82,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const vttRef = React.useRef(vtt);
   vttRef.current = vtt;
   /* the look now: the track's, under the first picked cue's own when only they change */
-  const trackRule = vtt ? cueRule(vtt, '::cue') : {};
+  const trackRule = vtt ? inheritedCueRule(vtt, scope === 'selected' ? ids[0] : undefined) : {};
   const ownRule = vtt && scope === 'selected' && ids[0] ? cueRule(vtt, `::cue(#${ids[0]})`) : {};
   const look: Record<string, string> = { ...CAPTION_DEFAULTS, ...varsOf(trackRule), ...varsOf(ownRule) };
   const css = (k: string) => ownRule[k] ?? trackRule[k];

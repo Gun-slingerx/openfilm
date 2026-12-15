@@ -104,7 +104,11 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
   /* what went wrong, said in the design's own window: the edit's toast is drawn under the windows over the edit, so a
      subject that could not be cut out said nothing (2026-11-30, "抠出主体点了没反应") */
   const toast = useToast();
-  const failed = React.useCallback((e: unknown) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e))), [t, toast]);
+  const failed = React.useCallback((e: unknown) => {
+    const error = e instanceof Error ? e.message : String(e);
+    const missing = /film\.ready failed.*(?:no such file|404)|failed to load: 404/is.test(error);
+    toast.showError(t('plugin.cut.covers.failed').replace('{error}', missing ? t('plugin.cut.covers.mediaMissing') : error));
+  }, [t, toast]);
   const reload = React.useCallback(() => coversApi.list(projectId).then(setList, () => {}), [projectId]);
   /* Each step done once the one before it is (`chain`); what takes a while (a picture made with AI, a subject cut out,
      a moment being taken) beside them (`alone`). False once the design is being finished. */
@@ -138,7 +142,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
       const got = await coversApi.list(projectId);
       if (!live) return;
       setList(got);
-      const first = got.main ?? got.covers[0]?.folder;
+      const first = got.main;
       if (first) { firstOpened.current = first; await openFolder(first); return; }
       setMaking(filmShape.id);
       const at = Math.max(0, Math.min(film.ms - 1, film.atMs)) / 1000;
@@ -149,7 +153,7 @@ export function CoverDesigner({ projectId, filmTitle, film, onClose }: {
       await reload();
       await openFolder(folder);
       setMaking(null);
-    })().catch((e) => { failed(e); onClose(); });
+    })().catch((e) => { if (live) { failed(e); onClose(); } });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

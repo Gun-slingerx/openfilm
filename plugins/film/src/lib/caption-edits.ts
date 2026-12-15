@@ -11,7 +11,7 @@
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
 import {
-  CAPTION_LINE_PCT, cssRules, cueEscape, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, type Vtt, type VttCue,
+  CAPTION_LINE_PCT, cssRules, cueGroup, selectorList, cueEscape, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, type Vtt, type VttCue,
 } from '../../lib/captions.mjs';
 
 export type { Vtt, VttCue };
@@ -199,14 +199,15 @@ export function mergeCues(vtt: Vtt, a: string, b: string): Vtt {
   if (!one || !two || one === two) return vtt;
   const [first, second] = one.start <= two.start ? [one, two] : [two, one];
   const merged = { ...first, start: Math.min(first.start, second.start), end: Math.max(first.end, second.end), text: joinText(first.text, second.text) };
-  return { ...vtt, cues: vtt.cues.filter((c) => c !== second).map((c) => (c === first ? merged : c)) };
+  const remaining = removeCues(vtt, new Set([second.id]));
+  return { ...remaining, cues: remaining.cues.map((c) => (c === first ? merged : c)) };
 }
 
 /** The cues `ids` taken out, and their own style rules with them. */
 export function removeCues(vtt: Vtt, ids: ReadonlySet<string>): Vtt {
   let out: Vtt = { ...vtt, cues: vtt.cues.filter((c) => !ids.has(c.id)) };
   for (const id of ids) out = setCueRule(out, `::cue(#${id})`, null);
-  return out;
+  return updateCueSheets(out, ids, new Map());
 }
 
 /**
@@ -383,6 +384,50 @@ export function declarationsOf(block: string): [string, string][] {
     if (k > 0) out.push([part.slice(0, k).trim().toLowerCase(), part.slice(k + 1).trim()]);
   }
   return out;
+}
+
+/** Capture inherited rules separately from the editable ::cue(#id) override. Never nest a previous transfer. */
+export function cueSheet(vtt: Vtt, id: string): string {
+  const rules = cssRules(vtt.styles.join('\n'));
+  const group = rules.find((r) => cueGroup(r.prelude).includes(id));
+  if (group) return group.block.trim();
+  // A qualified selector (including a list or media query) must follow the cue even if its id changes.
+  const capture = (list: typeof rules, nested = false): string => list.flatMap(({ prelude, block }) => {
+    if (cueGroup(prelude).length || (!nested && prelude === `::cue(#${id})`)) return [];
+    if (/^@(media|supports)\b/i.test(prelude)) return [`${prelude} {${capture(cssRules(block), true)}}`];
+    if (prelude.startsWith('@')) return [`${prelude} {${block}}`];
+    const selectors = selectorList(prelude).flatMap((sel) => {
+      const target = /^::cue\(#([\w-]+)/.exec(sel)?.[1];
+      if (!target) return [sel];
+      return target === id ? [sel.replace('#' + id, '[data-cue-id]')] : [];
+    });
+    return selectors.length ? [`${selectors.join(', ')} {${block}}`] : [];
+  }).join('\n');
+  return capture(rules);
+}
+
+export function inheritedCueRule(vtt: Vtt, id?: string) {
+  return cueRule(id ? { ...vtt, styles: [cueSheet(vtt, id)] } : vtt, '::cue');
+}
+
+/** A shared sheet per distinct look, including an empty sheet to isolate plain cues from destination styles. */
+export function updateCueSheets(vtt: Vtt, removed: ReadonlySet<string>, incoming: ReadonlyMap<string, string>): Vtt {
+  if (!incoming.size && !vtt.styles.some((s) => s.includes('@cutflow-cues'))) return vtt;
+  const groups = new Map<string, string[]>();
+  const add = (css: string, id: string) => {
+    const ids = groups.get(css) ?? [];
+    ids.push(id);
+    groups.set(css, ids);
+  };
+  const lines = cssRules(vtt.styles.join('\n')).flatMap(({ prelude, block }) => {
+    const ids = cueGroup(prelude);
+    if (!ids.length) return [`${prelude} {${block}}`];
+    for (const id of ids) if (!removed.has(id) && !incoming.has(id)) add(block.trim(), id);
+    return [];
+  });
+  for (const [id, css] of incoming) add(css, id);
+  for (const [css, ids] of groups) lines.push(`@cutflow-cues ${ids.join(' ')} { ${css} }`);
+  return { ...vtt, styles: lines.length ? [lines.join('\n')] : [] };
 }
 
 /** What the rule `prelude` says (its last declaration of each property), or {} when there is none. */

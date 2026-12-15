@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt } from '@openfilm/film/page';
+import { readVtt, writeVtt, cueCss, cueRule, cueSheet, removeCues, inheritedCueRule } from '@openfilm/film/page';
 import type { Op } from '@openfilm/film/page';
 import { withIds, type Vtt } from '@openfilm/film/page';
-import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
+import { cueClipId, cueEditOf, cueOf, cueStandIn, keepCue, withCueBlocks } from './caption-blocks.ts';
 import type { TimelineTrack } from '@openfilm/film/page';
 
 const A = 'captions/a.vtt', B = 'captions/b.vtt';
@@ -92,4 +92,62 @@ test('a cross-track drag carries its region without moving the destination capti
   assert.match(b.regions[1]!, /id:main-2\nwidth:80%\nviewportanchor:10%,70%/);
   assert.deepEqual(b.cues.map((c) => [c.id, c.settings]), [['c2', 'region:main-2 align:center'], ['c3', 'region:main-2'], ['c1', 'region:main']]);
   assert.deepEqual(edit.moved, [{ from: id(A, 'c1'), src: B, id: 'c2' }, { from: id(A, 'c2'), src: B, id: 'c3' }]);
+});
+
+const decorated = (): Vtt => ({
+  ...files.get(A)!,
+  regions: ['id:main\nwidth:70%'],
+  styles: [
+    '::cue { --font: Songti; --loop: pulse; --out: fade; }',
+    '::cue(.num) { font-size: 1.9em; animation: pop .2s; }',
+    '::cue(#c1) { --color: purple; }',
+    '::cue(#c2) { --in: pop; --size: 6.4cqmin; }',
+    '@keyframes pop { from { scale: .9 } to { scale: 1 } }',
+    '@keyframes pulse { to { scale: 1.2 } }',
+    '@keyframes fade { to { opacity: 0 } }',
+  ],
+  cues: files.get(A)!.cues.map((c) => c.id === 'c1' ? c : { ...c, settings: 'region:main', text: '得<c.num>5</c>个点' }),
+});
+const conflicting = (): Vtt => ({
+  ...files.get(B)!, regions: ['id:main\nwidth:30%'],
+  styles: ['::cue { --font: Arial; } ::cue(.num) { color: green; } @keyframes pop { to { scale: 3 } }'],
+});
+
+test('a move preserves inherited styling, keyword effects and region without changing either neighbor', () => {
+  const a = decorated(), b = conflicting();
+  const move = cueEditOf(film, [{ op: 'props', edits: [{ clip: id(A, 'c2'), prop: 'track', value: 1 }] }], (src) => src === A ? a : b)!;
+  const left = move.files.find((f) => f.src === A)!.next;
+  const right = readVtt(writeVtt(move.files.find((f) => f.src === B)!.next));
+  assert.deepEqual(left.cues, [a.cues[0]]);
+  assert.deepEqual(cueRule(left, '::cue(#c1)'), { '--color': 'purple' });
+  assert.deepEqual(right.cues[1], b.cues[0]);
+  assert.equal(right.cues[0]!.settings, 'region:main-2');
+  assert.deepEqual(right.regions, ['id:main\nwidth:30%', 'id:main-2\nwidth:70%']);
+  assert.equal(inheritedCueRule(right, 'c1')['--font'], 'Arial');
+  assert.equal(inheritedCueRule(right, 'c2')['--font'], 'Songti');
+  assert.equal(cueSheet(right, 'c2'), cueSheet(a, 'c2'));
+  const css = cueCss(right.styles.join('\n'), '.track');
+  assert.match(css, /:where\(:not\(\[data-cue-id="c2"\]\)\)/);
+  for (const name of ['pop', 'pulse', 'fade']) assert.ok(css.includes('@keyframes cf-track-c2-' + name));
+  assert.match(css, /--in: cf-track-c2-pop/);
+  assert.match(css, /animation: cf-track-c2-pop .2s/);
+  assert.match(css, /@keyframes pop \{ to \{ scale: 3/);
+  assert.doesNotMatch(removeCues(right, new Set(['c2'])).styles.join(''), /cutflow-cues|Songti/);
+});
+
+test('clipboard survives deletion or id reuse, repeated pastes share styling and can move back', () => {
+  const a = decorated(), key = id(A, 'c2');
+  const saved = new Map([[key, keepCue(a, a.cues[1]!)]]);
+  const inserts: Op[] = [7, 9].map((at) => ({ op: 'insert', clip: cueStandIn(key, 1000) as never, at, track: 1 }));
+  for (const original of [null, files.get(A)!]) {
+    const paste = cueEditOf(film, inserts, (src) => src === A ? original : conflicting(), saved)!;
+    const b = readVtt(writeVtt(paste.files.find((f) => f.src === B)!.next));
+    assert.equal(b.cues[1]!.text, a.cues[1]!.text);
+    assert.equal(b.cues[2]!.settings, 'region:main-2');
+    assert.equal(b.styles.join('').match(/@keyframes pulse/g)?.length, 1);
+    const again = cueEditOf(film, [{ op: 'props', edits: [{ clip: id(B, 'c2'), prop: 'track', value: 0 }] }], (src) => src === B ? b : original)!;
+    const back = again.files.find((f) => f.src === A)!.next;
+    assert.equal(cueSheet(back, back.cues.at(-1)!.id), cueSheet(a, 'c2'));
+    assert.equal(cueSheet(again.files.find((f) => f.src === B)!.next, 'c3'), cueSheet(a, 'c2'));
+  }
 });

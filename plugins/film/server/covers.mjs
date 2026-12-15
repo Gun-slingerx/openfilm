@@ -20,9 +20,9 @@ import { COVERS } from './compound.mjs';
 import { trimEnds } from '../lib/text-scan.mjs';
 import { recycle } from 'openfilm/kernel/server/recycle-bin';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
-import { changeProjectFilm } from './film.mjs';
-import { trackKind } from './ops.mjs';
-import { isTextClipSrc } from './draft-texts.mjs';
+import { changeProjectFilm, readProjectFilm } from './film.mjs';
+import { coverTrack, generationOf, sourcesOf } from './cover-source.mjs';
+import { outerProject } from 'openfilm/kernel/project-folder';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue */
 /** @typedef {import('./ops.mjs').Clip} Clip */
@@ -70,6 +70,27 @@ function freeFolder(root, name) {
   }
 }
 
+/** @param {string} root */
+async function coverSource(root) {
+  const { value } = await readProjectFilm(root);
+  return { generation: await generationOf(root), sources: sourcesOf(value) };
+}
+
+/** @param {string} folder @param {Awaited<ReturnType<typeof coverSource>>} current */
+async function belongsToFilm(folder, current) {
+  const data = await readFile(join(folder, '.cover-source.json'), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  // Existing designs predate source tracking. Keep them until the first reset.
+  if (data === null) return !current.generation;
+  try {
+    const saved = JSON.parse(data);
+    return saved.generation === current.generation && Array.isArray(saved.sources)
+      && (!saved.sources.length || current.sources.some(src => saved.sources.includes(src)));
+  } catch { return false; }
+}
+
 /**
  * The project's covers, oldest first: each its folder, name, stage and when it last changed.
  * @param {string} root
@@ -78,6 +99,8 @@ export async function listCovers(root) {
   const names = await readdir(join(root, COVERS)).catch(() => /** @type {string[]} */ ([]));
   /** @type {{ folder: string, name: string, stage: { w: number, h: number }, made: number, changed: number }[]} */
   const covers = [];
+  if (!names.length) return covers;
+  const current = await coverSource(root);
   for (const name of names) {
     if (name.startsWith('.')) continue;
     const file = join(root, COVERS, name, FILM_FILE);
@@ -85,8 +108,11 @@ export async function listCovers(root) {
     if (!info?.isFile()) continue;
     const text = await readFile(file, 'utf8').catch(() => null);
     if (text == null) continue;
-    const { doc } = readFilmFile(text);
-    if (!doc) continue;
+    const { doc, value } = readFilmFile(text);
+    const folder = join(root, COVERS, name);
+    if (!doc || !await belongsToFilm(folder, current)) continue;
+    const frame = value?.tracks.flatMap(track => track.clips).find(clip => clip.id === FRAME_ID);
+    if (frame && !/^[a-z]+:/i.test(frame.src) && !existsSync(resolve(folder, frame.src))) continue;
     covers.push({ folder: `${COVERS}/${name}`, name, stage: doc.stage ?? { w: 1920, h: 1080 }, made: info.birthtimeMs, changed: info.mtimeMs });
   }
   return covers.sort((a, b) => a.made - b.made);
@@ -122,6 +148,7 @@ export function setMainCover(root, folder) {
   return changeSelection(root, async () => {
     const { rel, abs } = coverFolder(root, folder);
     if (!existsSync(join(abs, FILM_FILE))) throw new CoverFilmError('no such cover', 404);
+    if (!(await listCovers(root)).some(c => c.folder === rel)) throw new CoverFilmError('This cover no longer belongs to the current video', 409);
     await mkdir(join(root, '.openfilm'), { recursive: true });
     await writeAtomic(mainNote(root), `${JSON.stringify({ main: rel })}\n`);
     return rel;
@@ -273,19 +300,16 @@ let kept = null;
 async function keptFilm(root, scale, run) {
   const file = join(root, FILM_FILE);
   const key = `${file}\0${(await stat(file)).mtimeMs}`;
-  if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
+  expireOtherFilm(key, scale);
   if (!kept) {
     const { value } = readFilmFile(await readFile(file, 'utf8'));
     if (!value) throw new CoverFilmError('the film cannot be read', 422);
-    const main = value.tracks.findLast(track => !track.captions && trackKind(track) !== 'audio'
-      && track.clips.some(clip => !isTextClipSrc(clip.src)));
-    const timeline = filmHtml({
-      ...value,
-      tracks: [{ ...(main ?? {}), clips: (main?.clips ?? []).filter(clip => !isTextClipSrc(clip.src)) }],
-    });
+    const timeline = filmHtml({ ...value, tracks: [coverTrack(value)] });
+    // Keep the entry at the selected timeline, but resolve sibling assets from the owning project.
+    const mediaRoot = outerProject(root);
     // Another request may have prepared this film while we read it.
-    if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
-    kept ??= { key, scale, film: open(file, { root, playable: true, scale, timeline }), queue: Promise.resolve(), timer: null };
+    expireOtherFilm(key, scale);
+    kept ??= { key, scale, film: open(file, { root: mediaRoot, playable: true, scale, timeline }), queue: Promise.resolve(), timer: null };
   }
   const here = kept;
   if (here.timer) clearTimeout(here.timer);
@@ -296,6 +320,11 @@ async function keptFilm(root, scale, run) {
   finally {
     if (kept === here) { here.timer = setTimeout(() => { if (kept === here) closeKept(); }, KEEP_MS); here.timer.unref?.(); }
   }
+}
+
+/** @param {string} key @param {number} scale */
+function expireOtherFilm(key, scale) {
+  if (kept && (kept.key !== key || kept.scale < scale)) closeKept();
 }
 
 function closeKept() {
@@ -414,6 +443,7 @@ export function restaged(film, stage) {
  */
 export async function makeCover(root, ask) {
   const stage = stageOf(ask.stage);
+  const source = await coverSource(root);
   const rel = freeFolder(root, String(ask.name ?? 'cover'));
   const abs = join(root, rel);
   await mkdir(abs, { recursive: true });
@@ -449,6 +479,7 @@ export async function makeCover(root, ask) {
     const { doc, problems } = readFilm(film);
     if (!doc) throw new CoverFilmError(problems.join('\n'), 422);
     forgetPersonEdits(abs);
+    await writeAtomic(join(abs, '.cover-source.json'), JSON.stringify(source));
     await writeFile(join(abs, FILM_FILE), filmHtml(film), { flag: 'wx' });
     return rel;
   } catch (e) {

@@ -9,6 +9,7 @@
  * ACP configOption ids) and the option list each last reported, so the menu shows "6 Astra · Medium" before the
  * first message (the list only comes with a session).
  */
+import { deepseekModelChoice } from '../lib/deepseek-model';
 import { create } from 'zustand';
 import { isAgentId as isAgent } from '../../../src/agent-definitions.mjs';
 import { orderedModels } from '../../../src/openfilm-models.mjs';
@@ -130,7 +131,7 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
     const model = has(picked) ? String(picked) : has(current) ? String(current) : catalog.models.find((m) => m.shown)?.id ?? catalog.models[0]!.id;
     const choices = catalog.models.map((m) => ({ value: m.id, name: m.name, hidden: !m.shown }));
     const matching = cached?.find((o) => o.category === 'model')?.currentValue === model ? cached.filter((o) => o.category !== 'model') : [];
-    return [{ ...catalogModel, name: catalogModel.name ?? 'Model', currentValue: model, options: choices },
+    return [{ ...catalogModel, name: catalogModel.name ?? 'Model', currentValue: model, options: agent === 'deepseek' ? choices.map(deepseekModelChoice) : choices },
       ...(catalog.byModel[model] ?? matching).map((o) => {
         const value = reported ? matching.find((held) => held.id === o.id)?.currentValue : undefined;
         const valid = value !== undefined && (!o.options?.length || o.options.some((choice) => choice.value === value));
@@ -152,6 +153,10 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
   }
   if (agent !== 'byok') {
     let options = state.options[agent];
+    if (agent === 'deepseek') {
+      options = options?.map((o) => o.category === 'model' && o.options
+        ? { ...o, options: o.options.map(deepseekModelChoice) } : o);
+    }
     if (agent === 'openfilm' && options) {
       const settings = state.roster?.find((a) => a.id === 'openfilm')?.openfilm;
       options = options.map((o) => {

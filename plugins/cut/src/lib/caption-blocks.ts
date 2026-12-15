@@ -11,7 +11,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { applyOps, cuePlain, cueRule, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings, type TimelineBlock, type TimelineTrack, type Vtt, type VttCue } from '@openfilm/film/page';
+import { applyOps, cuePlain, cueRule, cueSheet, updateCueSheets, keepApart, regionSettings, setCueRule, shifted, splitCue, withSettings, type TimelineBlock, type TimelineTrack, type Vtt, type VttCue } from '@openfilm/film/page';
 import { type Op } from '@openfilm/film/page';
 
 const PREFIX = 'cue:';
@@ -19,10 +19,14 @@ const PREFIX = 'cue:';
 const STAND_IN = 'openfilm-cue.png';
 
 /** A cue kept apart from its file (copied, then cut from it): its words, times and settings, and its own look. */
-export type KeptCue = { cue: VttCue; rule: Record<string, string> };
+export type KeptCue = { cue: VttCue; rule: Record<string, string>; sheet?: string; regions?: string[] };
+
+export function keepCue(vtt: Vtt, cue: VttCue): KeptCue {
+  return { cue: structuredClone(cue), rule: cueRule(vtt, `::cue(#${cue.id})`), sheet: cueSheet(vtt, cue.id), regions: [...vtt.regions] };
+}
 
 /** A new clip standing for a cue kept apart (a paste of a cue cut since it was copied): its stand-in, put in by an insert. */
-export const cueStandIn = (clipId: string, durMs: number) => ({ src: STAND_IN, time: [0, r3(durMs / 1000)], attrs: { 'data-cue': clipId } });
+export const cueStandIn = (clipId: string, durMs: number) => ({ src: STAND_IN, time: [0, r3(durMs / 1000)], attrs: { 'data-cue': clipId, 'data-paste': '1' } });
 
 /** A cue's clip id on the timeline. */
 export const cueClipId = (src: string, id: string): string => `${PREFIX}${src}#${id}`;
@@ -70,7 +74,7 @@ export type CueEdit = {
 };
 
 /** A cue's region travels with it. A region of the same name on the destination track keeps its own position. */
-function carryRegion(from: Vtt | null, into: Vtt, settings: string): { vtt: Vtt; settings: string } {
+function carryRegion(from: Pick<Vtt, 'regions'> | null, into: Vtt, settings: string): { vtt: Vtt; settings: string } {
   const name = /(?:^|\s)region:([^\s]+)/.exec(settings)?.[1];
   const block = name && from?.regions.find((r) => regionSettings(r).id === name);
   if (!block) return { vtt: into, settings };
@@ -131,7 +135,6 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
   /* where each cue went: its stand-ins, by the cue they stand for */
   const cueOfStandIn = (c: FilmTrack['clips'][number]) => cueOf(c.attrs?.['data-cue']);
   const original = (src: string, id: string): VttCue | undefined => vttOf(src)?.cues.find((c) => c.id === id) ?? kept.get(cueClipId(src, id))?.cue;
-  const ruleOf = (src: string, id: string) => (vttOf(src)?.cues.some((c) => c.id === id) ? cueRule(vttOf(src)!, `::cue(#${id})`) : kept.get(cueClipId(src, id))?.rule ?? {});
   const splits = new Set(ops.flatMap((op) => (op.op === 'split' && named(op.clip) ? [op.clip] : [])));
   /* the words of a cut cue's halves, by the cue's own cut (lib/caption-edits splitCue) at the left half's length */
   const halves = new Map<string, { left: string; right: string; at: number }>();
@@ -151,23 +154,24 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
 
   const next = new Map<string, Vtt>();
   for (const src of captions) next.set(src, vttOf(src) ?? { header: 'WEBVTT', notes: [], regions: [], styles: [], cues: [] });
-  const placed = new Map<string, { cues: VttCue[]; moved: Set<string>; rules: [string, Record<string, string>][] }>();
+  const placed = new Map<string, { cues: VttCue[]; moved: Set<string>; sheets: Map<string, string>; rules: [string, Record<string, string>][] }>();
   const moved: NonNullable<CueEdit['moved']> = [];
-  for (const src of captions) placed.set(src, { cues: [], moved: new Set(), rules: [] });
+  for (const src of captions) placed.set(src, { cues: [], moved: new Set(), sheets: new Map(), rules: [] });
   for (const t of after.tracks) {
     if (!t.captions) continue;
     const src = t.captions.src;
     const into = placed.get(src)!;
     const standIns = t.clips.flatMap((c) => {
       const from = cueOfStandIn(c);
-      const cue = from && original(from.src, from.id);
-      return from && cue ? [{ c, from, cue, itself: c.id === cueClipId(from.src, from.id) }] : [];
+      const saved = from && c.attrs?.['data-paste'] ? kept.get(cueClipId(from.src, from.id)) : undefined;
+      const cue = saved?.cue ?? (from && original(from.src, from.id));
+      return from && cue ? [{ c, from, cue, saved, itself: c.id === cueClipId(from.src, from.id) }] : [];
     });
     /* each keeps its id where it stays in its file; a half, a copy or one come from another file takes a free one */
     const used = new Set(standIns.filter((x) => x.itself && x.from.src === src).map((x) => x.cue.id));
     let n = 0;
     const free = () => { do n += 1; while (used.has(`c${n}`)); used.add(`c${n}`); return `c${n}`; };
-    for (const { c, from, cue, itself } of standIns) {
+    for (const { c, from, cue, saved, itself } of standIns) {
       const start = r3(c.at ?? 0);
       const end = r3(start + (c.time?.[1] ?? 0) - (c.time?.[0] ?? 0));
       const half = halves.get(cueClipId(from.src, from.id));
@@ -176,18 +180,21 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
       /* its words move by as much as it did from where it was: a right half was at the cut */
       const was = half && !itself ? half.at : cue.start;
       let settings = cue.settings;
-      if (from.src !== src) {
-        const carried = carryRegion(vttOf(from.src), next.get(src)!, settings);
+      const source = vttOf(from.src);
+      if (from.src !== src || saved) {
+        const carried = carryRegion(saved?.regions ? { regions: saved.regions } : source, next.get(src)!, settings);
         next.set(src, carried.vtt);
         settings = carried.settings;
         if (itself) moved.push({ from: cueClipId(from.src, from.id), src, id });
       }
       into.cues.push({ ...cue, id, start, end, settings, text: shifted(words, r3(start - was)) });
-      if (id !== cue.id || from.src !== src || Math.abs(start - cue.start) > 1e-6 || Math.abs(end - cue.end) > 1e-6 || words !== cue.text) into.moved.add(id);
+      if (saved || id !== cue.id || from.src !== src || Math.abs(start - cue.start) > 1e-6 || Math.abs(end - cue.end) > 1e-6 || words !== cue.text) into.moved.add(id);
       /* its own look goes with it (one kept apart has none in any file now) */
-      if (id !== cue.id || from.src !== src || !vttOf(from.src)?.cues.some((x) => x.id === cue.id)) {
-        const rule = ruleOf(from.src, cue.id);
-        if (Object.keys(rule).length) into.rules.push([id, rule]);
+      if (!itself || from.src !== src) {
+        const rule = saved?.rule ?? (source ? cueRule(source, `::cue(#${cue.id})`) : {});
+        into.rules.push([id, rule]);
+        const sheet = saved?.sheet ?? (source ? cueSheet(source, cue.id) : '');
+        if (from.src !== src || sheet !== cueSheet(next.get(src)!, '')) into.sheets.set(id, sheet);
       }
     }
   }
@@ -198,8 +205,11 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
     let out: Vtt = { ...was, cues: keepApart(into.cues, into.moved) };
     /* the looks of cues gone from this file go; those of cues come into it come */
     const here = new Set(out.cues.map((c) => c.id));
-    for (const c of was.cues) if (!here.has(c.id) || into.rules.some(([id]) => id === c.id)) out = setCueRule(out, `::cue(#${c.id})`, null);
-    for (const [id, rule] of into.rules) out = setCueRule(out, `::cue(#${id})`, rule);
+    const removed = new Set(was.cues.filter((c) => !here.has(c.id)).map((c) => c.id));
+    for (const [id] of into.rules) removed.add(id);
+    for (const id of removed) out = setCueRule(out, `::cue(#${id})`, null);
+    for (const [id, rule] of into.rules) if (Object.keys(rule).length) out = setCueRule(out, `::cue(#${id})`, rule);
+    if (removed.size) out = updateCueSheets(out, removed, into.sheets);
     const same = out.cues.length === was.cues.length && out.cues.every((c, i) => {
       const w = was.cues[i]!;
       return c.id === w.id && c.start === w.start && c.end === w.end && c.text === w.text && c.settings === w.settings;

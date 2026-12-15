@@ -138,6 +138,9 @@ async function appendTimeline(root, index, ask, conversation) {
   const id = `tl-${randomUUID().replaceAll('-', '')}`;
   const folder = timelineFolder(id);
   const at = await safe(root, folder);
+  // Never merge a newly created timeline into a directory left by an earlier document.
+  await mkdir(dirname(at), { recursive: true });
+  await mkdir(at);
   /** @type {import('./ops.mjs').FilmValue} */
   let value = { stage: { ...EMPTY_FILM.stage }, tracks: [] };
   let sourceRoot;
@@ -168,7 +171,6 @@ async function appendTimeline(root, index, ask, conversation) {
       }
     }
   }
-  await mkdir(at, { recursive: true });
   await writeAtomic(join(at, 'film.html'), filmHtml(value, template));
   if (sourceRoot) {
     await patchProjectSettings(at, await readProjectSettings(sourceRoot));

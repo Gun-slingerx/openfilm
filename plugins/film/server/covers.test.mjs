@@ -323,3 +323,69 @@ test('decoration-only cover confirmation preserves the original base bytes', asy
  writeFileSync(join(abs,'frame-1000-q.jpg'),'original exact bytes');const before=readFileSync(join(abs,'film.html'));
  assert.deepEqual(await sharpenCovers(root,[folder]),[]);assert.deepEqual(readFileSync(join(abs,'film.html')),before);assert.equal(readFileSync(join(abs,'frame-1000-q.jpg'),'utf8'),'original exact bytes');
 });
+
+test('resetting V1 detaches designs, even if the same material is inserted again, without deleting files', async () => {
+  const root = project();
+  const ask = { name: 'vertical', stage: { w: 200, h: 320 }, color: '#000000' };
+  const old = await makeCover(root, ask);
+  await setMainCover(root, old);
+  const file = join(root, old, 'film.html');
+  const before = readFileSync(file);
+  await changeProjectFilm(root, value => { value.tracks[0].clips[0].time = [0, 1]; return { value }; });
+  assert.equal(await mainCover(root, await listCovers(root)), old);
+  await changeProjectFilm(root, value => { value.tracks = []; return { value }; });
+  assert.deepEqual(await listCovers(root), []);
+  await changeProjectFilm(root, value => { value.tracks = [{ clips: [{ id: 'again', src: 'assets/red.png', time: [0, 2] }] }]; return { value }; });
+  assert.deepEqual(await listCovers(root), []);
+  await assert.rejects(setMainCover(root, old));
+  const next = await makeCover(root, ask);
+  assert.notEqual(next, old);
+  assert.equal(await mainCover(root, await listCovers(root)), null);
+  await setMainCover(root, next);
+  assert.equal(await mainCover(root, await listCovers(root)), next);
+  assert.deepEqual(readFileSync(file), before);
+});
+
+test('a missing legacy cover or externally replaced video cannot become the opening cover', async () => {
+  const root = project();
+  const stage = { w: 320, h: 180 };
+  const folder = await makeCover(root, { name: 'design', stage, color: '#112233' });
+  await setMainCover(root, folder);
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage, tracks: [{ clips: [{ id: 'new', src: 'assets/different.mp4', time: [0, 2] }] }] }));
+  assert.deepEqual(await listCovers(root), []);
+  const legacy = join(root, 'covers', 'vertical');
+  mkdirSync(legacy);
+  writeFileSync(join(legacy, 'film.html'), filmHtml({ stage, tracks: [{ clips: [{ id: 'frame', src: '../../assets/image/expired.png', time: [0, 1] }] }] }));
+  writeFileSync(join(root, '.openfilm', 'covers.json'), JSON.stringify({ main: 'covers/vertical' }));
+  assert.deepEqual(await listCovers(root), []);
+  assert.equal(await mainCover(root, await listCovers(root)), null);
+  assert.ok(existsSync(join(legacy, 'film.html')));
+});
+
+test('a new timeline can capture V1 in a deleted sibling and project assets without inheriting its cover', ffmpeg, async () => {
+  const { createTimeline, timelineRoot, updateTimeline } = await import('./timelines.mjs');
+  const root = project();
+  const old = await createTimeline(root, { revision: 0, name: '01' });
+  const source = await timelineRoot(root, old.created.id);
+  const stage = { w: 320, h: 180 };
+  const previous = await makeCover(source, { name: 'vertical', stage, color: '#112233' });
+  await setMainCover(source, previous);
+  mkdirSync(join(source, 'assets'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=320x180:d=2', '-c:v', 'libx264', join(source, 'assets', 'green.mp4')]);
+  await updateTimeline(root, old.created.id, {revision: 1, deleted: true});
+  const next = await createTimeline(root, {revision: 2, name: '01'});
+  const dest = await timelineRoot(root, next.created.id);
+  assert.notEqual(dest, source);
+  assert.deepEqual(await listCovers(dest), []);
+  writeFileSync(join(dest, 'film.html'), filmHtml({ stage, tracks: [{ clips: [
+    { id: 'green', src: '../' + old.created.id + '/assets/green.mp4', time: [0, 2] },
+    { id: 'red', src: '../../assets/red.png', time: [0, 2], at: 2 },
+  ] }] }));
+  const fresh = await makeCover(dest, { name: 'vertical', stage, at: 0.5 });
+  const second = await coverFrame(dest, fresh, 2.5);
+  for (const [file, channel] of [['frame-500-v1.jpg', 1], [second.src, 0]]) {
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', join(dest, fresh, file), '-vf', 'scale=1:1,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-']);
+    assert.ok(rgb[channel] > 100 && rgb[1-channel] < 30);
+  }
+  assert.equal(await mainCover(source, await listCovers(source)), previous);
+});

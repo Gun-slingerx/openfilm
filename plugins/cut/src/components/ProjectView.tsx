@@ -16,7 +16,7 @@ import {
 } from 'openfilm/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { openDocument, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -82,7 +82,7 @@ import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '../lib/caption-tracks';
-import { cueClipId, cueEditOf, cueOf, cueStandIn, isCueClip, withCueBlocks, type KeptCue } from '../lib/caption-blocks';
+import { cueClipId, cueEditOf, cueOf, cueStandIn, keepCue, isCueClip, withCueBlocks, type KeptCue } from '../lib/caption-blocks';
 
 /** How long a clip graded on the color workbench is on the film, seconds. */
 
@@ -1542,7 +1542,7 @@ export function ProjectView({ projectId, onProject }: {
     copiedCues.current = new Map(blocks.flatMap((b) => {
       const vtt = b.cue ? captionTrackNow(projectId, b.cue.src) : null;
       const cue = vtt?.cues.find((c) => c.id === b.cue!.id);
-      return vtt && cue ? [[b.clipId!, { cue: structuredClone(cue), rule: cueRule(vtt, `::cue(#${cue.id})`) }] as const] : [];
+      return vtt && cue ? [[b.clipId!, keepCue(vtt, cue)] as const] : [];
     }));
     setClipboard(clipboardItemsOf(blocks, timelineTracks));
     keepLayerBoard(null);
@@ -1777,13 +1777,17 @@ export function ProjectView({ projectId, onProject }: {
     const { items, missing } = clipboardNow(clipboard, timelineTracks);
     const cut = clipboard.filter((item) => !items.some((i) => i.clipId === item.clipId) && (copiedClips.current.has(item.clipId) || copiedCues.current.has(item.clipId)));
     if (missing > cut.length) toast.show(t('plugin.cut.timeline.pasteGone'));
+    for (const item of items) {
+      const saved = copiedCues.current.get(item.clipId);
+      if (saved) item.durMs = Math.round((saved.cue.end - saved.cue.start) * 1000);
+    }
     const all = [...items, ...cut].sort((a, b) => a.startMs - b.startMs);
     if (!all.length) return Promise.resolve(null);
     const ops = pasteEdit(all, timelineTracks, editModel(), atMs, lane, { mode: 'place', pointed, ...switchesOf(readTimelinePrefs()) });
     if (!ops) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     const gone = new Set(cut.map((item) => item.clipId));
     const written = ops.map((op): Op => {
-      if (op.op !== 'insert' || !op.from || !gone.has(op.from)) return op;
+      if (op.op !== 'insert' || !op.from || (!gone.has(op.from) && !copiedCues.current.has(op.from))) return op;
       /* a new id: the place it had may be another clip's by now, and a stale reading of the timeline would edit it */
       const { from, ...rest } = op;
       const kept = copiedCues.current.get(from);
@@ -4779,6 +4783,12 @@ export function ProjectView({ projectId, onProject }: {
   }, [title, totalMs, film.film?.tracks, empty]);
   /* ── the film's covers (lib/covers, plugins/film/server/covers.mjs): the tile at the head of the main track opens the cover
      design, a large window over the edit (components/cover/CoverDesigner); the film stays as it is under it ── */
+  /* Cover previews follow V1 only, at its original timeline positions. */
+  const coverMain = timelineTracks.find((track) => track.main);
+  const coverBlocks = React.useMemo(() => (coverMain?.blocks ?? []).filter((block) =>
+    (block.kind === 'video' || block.kind === 'mg') && block.src && block.words == null && !block.cue && !block.noLength), [coverMain]);
+  const coverLengthMs = coverBlocks.reduce((end, block) => Math.max(end, block.endMs), 0);
+  const coverSources = JSON.stringify([...new Set(coverBlocks.map(b => b.src))].sort());
   const [coverList, setCoverList] = React.useState<CoverList | null>(null);
   const [coverOpen, setCoverOpen] = React.useState(false);
   const coverRequest = React.useRef(0);
@@ -4790,7 +4800,7 @@ export function ProjectView({ projectId, onProject }: {
     if (coverOpen) return;
     readCovers();
     return onProjectCoverChange((changed) => { if (changed === projectId) readCovers(); });
-  }, [coverOpen, projectId, readCovers]);
+  }, [coverOpen, projectId, readCovers, coverSources]);
   const mainCoverInfo = coverList?.covers.find((c) => c.folder === coverList.main) ?? null;
   const exportCovers = (folders: string[]) => {
     if (!folders.length) return;
@@ -4804,11 +4814,6 @@ export function ProjectView({ projectId, onProject }: {
     })().then(() => toast.show(t('plugin.cut.covers.removed')),
       (e) => toast.showError(t('plugin.cut.covers.failed').replace('{error}', e instanceof Error ? e.message : String(e)))).finally(readCovers);
   };
-  /* Cover previews follow V1 only, at its original timeline positions. */
-  const coverMain = timelineTracks.find((track) => track.main);
-  const coverBlocks = React.useMemo(() => (coverMain?.blocks ?? []).filter((block) =>
-    (block.kind === 'video' || block.kind === 'mg') && block.src && block.words == null && !block.cue && !block.noLength), [coverMain]);
-  const coverLengthMs = coverBlocks.reduce((end, block) => Math.max(end, block.endMs), 0);
   const loadedThumbsRef = React.useRef(loadedThumbs);
   loadedThumbsRef.current = loadedThumbs;
   const coverFrameAt = React.useCallback((ms: number, w: number, stepMs = 100): string | null => {
@@ -4841,10 +4846,9 @@ export function ProjectView({ projectId, onProject }: {
     pause();
     const at = Math.max(0, Math.min(timeRef.current, coverLengthMs - 1));
     setCoverAtMs(at);
-    const opened = coverList?.covers.find((c) => c.folder === coverList.main) ?? coverList?.covers[0] ?? null;
-    setCoverInstant(opened ? coverThumb(projectId, opened, 200) : coverFrameAt(at, 640));
+    setCoverInstant(mainCoverInfo ? coverThumb(projectId, mainCoverInfo, 200) : coverFrameAt(at, 640));
     setCoverOpen(true);
-  }, [pause, coverList, projectId, coverFrameAt, coverLengthMs]);
+  }, [pause, mainCoverInfo, projectId, coverFrameAt, coverLengthMs]);
   const closeCover = React.useCallback((done?: { sharpen: string[] }) => {
     setCoverOpen(false);
     if (done?.sharpen.length) void coversApi.sharpen(projectId, done.sharpen).then(() => readCovers(), () => {});
