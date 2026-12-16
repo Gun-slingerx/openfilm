@@ -2,6 +2,7 @@
 import { conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
 import { openProject } from 'openfilm/plugin-server';
 import { readProjectSettings } from './project-settings.mjs';
+import { createHash } from 'node:crypto';
 import { EditError } from './ops.mjs';
 
 /** Explicit targets only; the ordinary film routes remain bound to the original film.html.
@@ -16,6 +17,15 @@ export function timelineRoutes(studio, busy = () => null) {
     return owner.root;
   };
   return {
+    'POST /projects/:project/prepare-import': async ({params,req}) => {
+      const owner = await scope(params.project);
+      const current = (await readTimelines(owner.root)).timelines.find(item => item.id === owner.id && !item.deleted);
+      if (!current?.conversation) return {queued:false};
+      const { files } = await studio.readJson(req);
+      const { enqueueAnalysis } = await import('./edit-plan.mjs');
+      enqueueAnalysis(await timelineRoot(owner.root, owner.id), files, createHash('sha256').update(current.conversation).digest('hex'));
+      return {queued:true};
+    },
     'POST /projects/:project/conversation-document': async ({ params, req }) => {
       const owner = await scope(params.project);
       const { conversation } = await studio.readJson(req);

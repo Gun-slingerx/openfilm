@@ -128,3 +128,44 @@ test('changing only subtitle contents is visible to verification', async t => {
   assert.equal(result.changed, true);
   assert.equal(result.cues, 1);
 });
+
+test('preparation is conversation scoped, cannot bind, and repair budgets are per target', async t => {
+  const {broker,call,versions} = await fixture(t);
+  broker.begin({editMode:'fast',sessionId:'chat',turn:{document:{id:'doc1',path:path(1)}}});
+  for (const ids of [[id(4)],[id(5)],[id(1),id(1)],[]]) await assert.rejects(call('prepare-timelines',{ids}));
+  const batch = await call('prepare-timelines',{ids:[id(3),id(1)]});
+  assert.deepEqual(batch.targets.map(v=>v.id),[id(3),id(1)]);
+  assert.deepEqual(versions,[]);
+  assert.equal(broker.target,undefined);
+  await call('release',{lease:batch.lease});
+  const {binding} = await call('bind-timeline',{id:id(1)});
+  for (const limit of [false,false,true]) {
+    const job = await call('acquire',{binding,command:'edit-plan'});
+    assert.equal(job.limit,limit);
+    await call('release',{lease:job.lease,applied:!limit});
+  }
+  const next = await call('bind-timeline',{id:id(3)});
+  assert.equal((await call('acquire',{binding:next.binding,command:'edit-plan'})).limit,false);
+});
+
+test('media preparation has bounded concurrency, preserves result order and isolates failures', async () => {
+  const {prepareQueue} = await import('../../../packages/openfilm/src/prepare-timelines.mjs');
+  let live = 0, peak = 0;
+  const results = await prepareQueue([1,2,3].map(id=>({id,cwd:id})), async n => {
+    peak = Math.max(peak,++live);
+    await new Promise(resolve=>setTimeout(resolve,n===1 ? 25 : 1));
+    live--;
+    if (n===2) throw Error('unavailable');
+    return {ok:true};
+  },10);
+  assert.equal(peak,2);
+  assert.deepEqual(results.map(x=>[x.id,x.ok]),[[1,true],[2,false],[3,true]]);
+});
+
+test('time accounting counts overlapping tools once', async () => {
+  const {editMetrics} = await import('./edit-metrics.mjs');
+  const metrics = editMetrics(0);
+  for(const [toolCallId,status,at] of [['a','pending',10],['a','in_progress',15],['b','in_progress',20],['b','completed',40],['a','failed',50]])
+    metrics.note({toolCallId,status},at);
+  assert.deepEqual(metrics.end(100),{elapsedMs:100,firstEventMs:10,tools:2,failed:1,toolMs:40,otherMs:60});
+});

@@ -1,3 +1,4 @@
+import { editModes, readEditMode, saveEditMode, type EditMode } from '../lib/edit-mode';
 /**
  * The composer's agent button: which agent is thinking and with what (its model, reasoning effort and speed), and a
  * menu to change them.
@@ -131,7 +132,9 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
   isolated?: boolean;
 } = {}) {
   const t = useT();
+  const [mode, setMode] = React.useState(readEditMode);
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => { if (open) setMode(readEditMode()); }, [open]);
   /** the option whose side menu is open */
   const [side, setSide] = React.useState<string | null>(null);
   /** how far the card has slid left to make room for a side menu; kept within the window on resize */
@@ -356,6 +359,19 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                 <div className="of-menu-sep" />
               </>
             ) : null}
+            {agent === 'deepseek' && ready(agent) && <>
+              <div className="px-2 py-1.5" onMouseEnter={() => setSide(null)}>
+                <div className="mb-1.5 text-xs text-[var(--text-muted)]">剪辑模式</div>
+                <div role="group" aria-label="剪辑模式" className="flex gap-1">
+                  {(Object.keys(editModes) as EditMode[]).map(id => <button key={id} type="button"
+                    aria-pressed={mode === id} onMouseDown={keepFocus}
+                    className="flex-1 rounded-md py-1 text-xs hover:bg-black/5 aria-pressed:bg-teal-600 aria-pressed:text-white"
+                    onClick={() => { saveEditMode(id); setMode(id); }}>{editModes[id]}</button>)}
+                </div>
+                <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">{mode === 'fast' ? '轻包装 · 重点抽查 · 低推理' : mode === 'standard' ? '完整包装 · 关键画面复核' : '精细包装 · 多点复核 · 高推理'}</div>
+              </div>
+              <div className="of-menu-sep" />
+            </>}
             {!ready(agent) ? (
               <div className={NOTE}>
                 {current ? `${nameOf(current)}: ${statusOf(current) ?? ''}` : t('composer.agentLoading')}{' '}

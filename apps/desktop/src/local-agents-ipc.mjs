@@ -44,6 +44,7 @@
  * from its own record (agent-records.mjs), or from the log it was started with in Developer mode (agent-logs.mjs),
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
+import { editMetrics } from './edit-metrics.mjs';
 import { timelineTools } from './timeline-tools.mjs';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -223,6 +224,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
     if (entry.turn?.stopRequested && !entry.turn.done && payload.kind !== 'exit') return;
     /* anything it says counts as use: a session working on its own is not idle */
     entry.lastUsed = Date.now();
+    entry.turn?.metrics?.note(payload.update, entry.lastUsed);
     if (entry.turn && !entry.turn.done) { const { kind, ...fields } = payload; entry.turn.file.write(kind, fields); }
     else if (entry.adopted) { const { kind, ...fields } = payload; entry.adopted.write(kind, fields); }
     else {
@@ -415,6 +417,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       file.write(recovering ? 'resume' : 'prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
     }
     const from = Date.now();
+    if (turn && entry.agent === 'deepseek') turn.metrics = editMetrics(from);
     activePrompts++;
     entry.running = (entry.running ?? 0) + 1;
     onWorking(working());
@@ -458,6 +461,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
     if (turn) {
       /* a turn that failed: the error as the agent sent it, the step it stopped at, its program and what its process
          last wrote to stderr say why */
+      if (turn.metrics) turn.file.write('edit-metrics', turn.metrics.end(Date.now()));
       turn.file.write('done', result.ok ? result : { ...result, ...(raw ? { raw } : {}), ...entry.session?.failure?.() });
       turn.file.end();
       turn.done = result;

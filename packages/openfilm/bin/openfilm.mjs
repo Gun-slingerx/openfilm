@@ -11,6 +11,7 @@ ${[
   ...(IN_APP ? [] : ['  openfilm open    [folder | url]      start or open a project; Studio shows it to the person']),
   ...(process.env.CUTFLOW_TIMELINE_SESSION ? [
     '  openfilm list-timelines              timelines in this conversation',
+    ...(process.env.CUTFLOW_DEEPSEEK_EDIT === '1' ? ['  openfilm prepare-timelines --ids ID1,ID2  warm selected timelines before binding'] : []),
     '  openfilm inspect-timeline --id ID    read a timeline without selecting it',
     '  openfilm bind-timeline --id ID       get a binding for this turn',
     '  openfilm --binding HANDLE COMMAND    run a film command or verify-timeline on the bound timeline',

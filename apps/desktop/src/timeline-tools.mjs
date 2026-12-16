@@ -10,31 +10,51 @@ const check = (ok, message) => { if (!ok) throw new Error(message); };
 export async function timelineTools({ studioApi, cwd, conversation, record = () => {}, changed = () => {} }) {
   let turn;
   const leases = new Map();
-  function acquire(cwd, pid) {
+  const work = new Map();
+  function acquire(cwd, pid, command) {
+    idle();
     const lease = randomUUID();
     leases.set(lease, pid);
-    return { cwd, lease };
+    if (!turn.mode) return { cwd, lease };
+    const max = { fast: 1, standard: 2, detailed: 3 }[turn.mode];
+    const applied = turn.applied.get(cwd) ?? 0;
+    const write = command === 'edit-plan';
+    if (write && [...work.values()].some(job => job.turn === turn && job.cwd === cwd && job.write)) {
+      leases.delete(lease);
+      throw Error('请等待上一份剪辑方案完成。');
+    }
+    work.set(lease, { turn, cwd, command, write, start: Date.now() });
+    return { cwd, lease, mode: turn.mode, scope: turn.scope, limit: applied >= 1 + max };
   }
   function idle() {
     // A cancelled CLI process may have died before its finally block ran.
     for (const [lease, pid] of leases) {
       if (!Number.isSafeInteger(pid) || pid <= 0) continue;
       try { process.kill(pid, 0); }
-      catch (e) { if (e.code === 'ESRCH') leases.delete(lease); }
+      catch (e) { if (e.code === 'ESRCH') { leases.delete(lease); work.delete(lease); } }
     }
     return leases.size === 0;
   }
   const secret = randomUUID();
   function begin(meta) {
     const doc = meta?.turn?.document;
+    work.clear();
     turn = {
+      mode: ['fast','standard','detailed'].includes(meta?.editMode) ? meta.editMode : null,
+      scope: createHash('sha256').update(String(conversation)).digest('hex'), applied:new Map(),
       base: doc?.id && doc.path && resolve(doc.path) === resolve(cwd) && meta.sessionId === conversation
         ? '/api/plugins/film/projects/' + encodeURIComponent(doc.id) + '/timelines' : null,
       fixed: !!meta?.fixedTarget, snapshots: new Map(), binding: null,
     };
   }
-  async function dispatch({ action, id, binding, lease, pid }) {
+  async function dispatch({ action, id, ids, binding, lease, pid, command, applied }) {
     if (action === 'release') {
+      const job = work.get(lease);
+      if (job && job.turn === turn) {
+        if (applied === true && job.write) turn.applied.set(job.cwd,(turn.applied.get(job.cwd) ?? 0)+1);
+        record({action:'tool-time',command:job.command,ms:Date.now()-job.start,applied:applied === true});
+      }
+      work.delete(lease);
       leases.delete(lease);
       return {};
     }
@@ -42,7 +62,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     check(t, '当前编辑轮次已结束。');
     if (action === 'acquire' && !binding && !t.binding && !t.needsBinding) {
       // Legacy commands are confined to the initial folder. No selection follows the UI.
-      return acquire(cwd, pid);
+      return acquire(cwd, pid, command);
     }
     check(t.base && conversation, '本次对话没有可用的时间线。');
     // Once an agent attempts to select a target, even a failed bind must not
@@ -59,6 +79,18 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     const choices = index.timelines.filter(item => !item.deleted && validId.test(item.id)
       && (item.id === origin.id || (!t.fixed && item.conversation === conversation && origin.conversation === conversation)));
     check(t === turn, '编辑轮次已变更。');
+    if (action === 'prepare-timelines') {
+      check(t.mode && !t.fixed && !t.binding && !binding && idle(), '请在绑定前预处理本对话的时间线。');
+      check(Array.isArray(ids) && ids.length > 0 && ids.length <= 24 && new Set(ids).size === ids.length &&
+        ids.every(key => choices.some(item => item.id === key)), '预处理目标重复、过多或不在本轮对话内。');
+      const targets = ids.map(id => ({id,cwd:folder(id)}));
+      // Validate each canonical document through Studio before allowing cache writes.
+      for (const target of targets) {
+        const {project} = await studioApi(t.base + '/' + target.id + '/document');
+        check(t === turn && project?.id && resolve(project.path) === resolve(target.cwd), '预处理目标已变更。');
+      }
+      return {...acquire(cwd,pid,action),targets};
+    }
     if (action === 'list-timelines') return {
       initial: origin.id, bound: t.binding?.id ?? origin.id,
       timelines: choices.map(({ id, name }) => ({ id, name })),
@@ -69,7 +101,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     const path = folder(id);
     if (action === 'acquire') {
       check(t.binding.path === path, '时间线目录已变更。');
-      return acquire(path, pid);
+      return acquire(path, pid, command);
     }
     check(['inspect-timeline', 'bind-timeline', 'verify-timeline'].includes(action), '未知时间线操作。');
     const url = t.base + '/' + id;

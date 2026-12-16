@@ -1,5 +1,6 @@
 import { kindOf } from '../lib/film-doc.mjs';
-import { cueSettings, regionSettings } from 'openfilm/kernel/webvtt';
+import { readGroups } from '../lib/caption-groups.mjs';
+import { cuePlain, cueSettings, regionSettings } from 'openfilm/kernel/webvtt';
 
 // Resolve against the input revision, before any new caption tracks shift indexes.
 export function resolveTracks(plan, rows) {
@@ -29,7 +30,18 @@ export function captionChecks(vtt, warnings, risks) {
       return [r.id, r];
     })
   );
+  const groups = vtt.notes ? readGroups(vtt) : new Map();
   for (const c of vtt.cues) {
+    const group = groups.get(c);
+    if (group && (group.x < 8 || group.x > 92 || group.y < 10 || group.y > 88)) {
+      warnings.push('Check animated group near edge at ' + c.start);
+      risks.push(c.start);
+    }
+    const lines = cuePlain(c.text ?? '').split('\n');
+    if (lines.length > 2 || lines.some(line => [...line].reduce((n,ch) => n + (ch.charCodeAt(0) < 128 ? 0.55 : 1), 0) > 18)) {
+      warnings.push('Check caption wrapping at ' + c.start);
+      risks.push(c.start);
+    }
     const settings = cueSettings(c.settings);
     const r = regions.get(settings.region);
     const pair = (v) => v?.split(',').map((x) => parseFloat(x));

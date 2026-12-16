@@ -1,4 +1,4 @@
-const tools = ['list-timelines', 'inspect-timeline', 'bind-timeline', 'verify-timeline'];
+const tools = ['prepare-timelines','list-timelines', 'inspect-timeline', 'bind-timeline', 'verify-timeline'];
 
 export async function routeTimeline(args, run) {
   const session = process.env.CUTFLOW_TIMELINE_SESSION;
@@ -19,6 +19,17 @@ export async function routeTimeline(args, run) {
     if (!response.ok) throw new Error(result.error);
     return result;
   }
+  if (action === 'prepare-timelines') {
+    if (explicit || args.length !== 3 || args[1] !== '--ids') throw Error('openfilm prepare-timelines --ids ID1,ID2');
+    const {targets,lease,scope} = await call({action,ids:args[2].split(','),pid:process.pid});
+    try {
+      process.env.CUTFLOW_SCAN_SCOPE = scope;
+      const {prepareBatch} = await import('./prepare-timelines.mjs');
+      const results = await prepareBatch(targets);
+      console.log(JSON.stringify(results));
+      return results.every(item => item.ok) ? 0 : 1;
+    } finally { await call({action:'release',lease}).catch(() => {}); }
+  }
   if (tool) {
     const needsId = action === 'inspect-timeline' || action === 'bind-timeline';
     if (needsId ? args.length !== 3 || args[1] !== '--id' : args.length !== 1) {
@@ -28,11 +39,17 @@ export async function routeTimeline(args, run) {
     return 0;
   }
   if (explicit && (!binding || !action)) throw new Error('openfilm --binding HANDLE COMMAND');
-  const { cwd, lease } = await call({ action: 'acquire', pid: process.pid });
+  const { cwd, lease, mode, scope, limit } = await call({ action: 'acquire', pid: process.pid, command:action });
+  if (mode) {
+    process.env.CUTFLOW_SCAN_SCOPE = scope;
+    process.env.CUTFLOW_EDIT_MODE = mode;
+    process.env.CUTFLOW_EDIT_LIMIT = limit ? '1' : '0';
+    delete process.env.CUTFLOW_PLAN_APPLIED;
+  }
   try {
     process.chdir(cwd);
     return await run();
   } finally {
-    await call({ action: 'release', lease }).catch(() => {});
+    await call({ action: 'release', lease, applied:process.env.CUTFLOW_PLAN_APPLIED === '1' }).catch(() => {});
   }
 }

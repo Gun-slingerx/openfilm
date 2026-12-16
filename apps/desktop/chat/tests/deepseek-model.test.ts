@@ -17,3 +17,12 @@ test('account, legacy, Pro and custom models keep their own identities', () => {
     assert.equal(deepseekModelChoice(choice), choice);
   }
 });
+
+test('editing modes respect reasoning capabilities', async () => {
+  const {editEffort} = await import('../src/lib/edit-mode.ts');
+  const options = [{value:'low'},{value:'high'}];
+  assert.equal(editEffort('fast',options),'low');
+  assert.equal(editEffort('standard',options),undefined);
+  assert.equal(editEffort('detailed',options),'high');
+  assert.equal(editEffort('fast',[{value:'low',disabled:true}]),undefined);
+});

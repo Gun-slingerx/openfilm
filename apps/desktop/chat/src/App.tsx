@@ -1,5 +1,6 @@
 import { captionGroupPrompt } from '@/lib/caption-group-prompt';
-import { deepseekEdit } from '@/lib/deepseek-edit';
+import { readEditMode, editEffort } from '@/lib/edit-mode';
+import { deepseekWorkflow } from '@/lib/deepseek-edit';
 import { HISTORY_PAGE_SIZE, historyStart, earlierHistoryStart } from '@/lib/history-window';
 /**
  * The chat beside Studio: a conversation with an agent (the app's own, or the person's own Claude Code or Codex) about
@@ -927,7 +928,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const picked = conversationPrefs(agentStore.prefs, own);
     const options = agentOptions({ ...agentStore, prefs: picked }, agent);
     const prefs = effectivePrefs(picked, agent, agentStore.roster, options);
-    const summary = agentModelSummary(options, prefs);
+    const editMode = agent === 'deepseek' ? readEditMode() : undefined;
+    const thought = options?.find(o => o.category === 'thought_level');
+    const level = editMode && editEffort(editMode, thought?.options);
+    const runPrefs = level && thought ? { ...prefs, [thought.id]: level } : prefs;
+    const summary = agentModelSummary(options, runPrefs);
     /* how hard it thinks, as the menu offers it */
     const effortOption = options?.find((o) => o.category === 'thought_level');
     const effort = effortOption && offeredOption(agent, agentStore.roster, effortOption) ? summary.effort : null;
@@ -964,7 +969,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     }));
     const projectTitle = editingLocation(started.document ?? project, sessions.find(item => item.id === sessionId)?.title || title);
     const meta: LocalAgentTurnMeta = {
-      turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
+      editMode, turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
       turnNo, startedAt: Date.now(), turn: started, fixedTarget: started.fixedTarget,
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
       ...(resumedWith ? { resumedWith } : {}),
@@ -1008,7 +1013,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       void comparison.finally(() => { if (fileComparisons.current.get(id) === comparison) fileComparisons.current.delete(id); });
     });
     keep();
-    return { turn, meta, prefs, ready, markSent: () => {
+    return { turn, meta, prefs: runPrefs, ready, markSent: () => {
       unsent = undefined;
       if (keeping) clearTimeout(keeping);
       keep();
@@ -1045,7 +1050,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekEdit : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
+          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekWorkflow(meta.editMode ?? 'standard') : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
           images,
           turn,
           options: prefs,

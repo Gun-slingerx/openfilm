@@ -96,6 +96,7 @@ export interface PromptImage { data: string; mimeType: string }
 
 /** What the page hands the shell with a prompt, so a reloaded page can put the running turn back. */
 export interface LocalAgentTurnMeta {
+  editMode?: import('./edit-mode').EditMode;
   fixedTarget?: boolean;
   turnId: string;
   projectId: string;

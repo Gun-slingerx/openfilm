@@ -40,6 +40,14 @@
       },
       "about": "the film's format, player and engine, which the editors build on",
       "actions": {
+        "prepare-media": {
+          "title": { "en": "Prepare timeline media", "zh-CN": "预处理时间线素材" },
+          "description": "Warm local video and audio analysis caches without editing or transcribing.",
+          "effects": "read",
+          "command": "prepare-media",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "server/edit-plan.mjs#prepareMedia"
+        },
         "analyze-media": {
           "title": { "en": "Analyze timeline media", "zh-CN": "分析时间线素材" },
           "description": "Cached footage sheets, audio events, transcript and protected intervals for a single timeline.",

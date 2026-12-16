@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { readVtt, cuePlain } from 'openfilm/kernel/webvtt';
 import { kindOf } from '../lib/film-doc.mjs';
+import { loadScan } from './scan-cache.mjs';
 import { revOf } from './film.mjs';
 
 const run = promisify(execFile);
@@ -53,7 +54,7 @@ function measure(samples) {
   return levels;
 }
 
-async function scanSource(file, info, cues, folder, key) {
+async function scanSource(file, info, folder, key, cues) {
   const { duration, hasAudio } = info;
   const changes = [],
     levels = [],
@@ -89,12 +90,12 @@ async function scanSource(file, info, cues, folder, key) {
       if (previous) for (let j = 0; j < stride; j += 12) delta += Math.abs(frame[j] - previous[j]);
       const score = Math.round((delta * 12) / stride);
       changes.push([begin + i / 2, score]);
-      if (i % 16 === 0 || i === n - 1 || score >= 12) picks.add(i);
+      if (i % 4 === 0 || i === n - 1 || score >= 12) picks.add(i);
       previous = frame;
     }
-    for (const [a, b] of gaps(cues, duration)) {
-      if (b <= begin || a >= begin + span) continue;
-      for (const t of [a, (a + b) / 2, b - 0.1]) if (t >= begin && t < begin + span) picks.add(Math.floor((t - begin) * 2));
+    // Keep the boundaries and centre of a demonstration even when shorter than the sampling grid.
+    for (const [a,b] of gaps(cues,duration)) {
+      for (const t of [a,(a+b)/2,b-.1]) if (t >= begin && t < begin+span) picks.add(Math.floor((t-begin)*2));
     }
     const indices = [...picks].filter((i) => i < n).sort((a, b) => a - b);
     for (let i = 0; i < indices.length; i += 36) {
@@ -128,6 +129,11 @@ async function scanSource(file, info, cues, folder, key) {
       sheets.push({ file: basename(path), seconds: page.map((j) => begin + j / 2) });
     }
   }
+  return {levels, changes, sheets};
+}
+
+// ASR may arrive later. Recompute protected intervals without decoding the video twice.
+function classify({levels,changes,sheets}, {duration,hasAudio}, cues) {
   const silent = [];
   let from;
   for (let i = 0; i <= levels.length; i++) {
@@ -175,7 +181,7 @@ export async function transcript(src, assets, mtime) {
   return { cues: [] };
 }
 
-export async function analyze(root, film, assets, base) {
+export async function analyze(root, film, assets, base, scope = process.env.CUTFLOW_SCAN_SCOPE, warm = false) {
   const folder = join(root, '.openfilm', 'cache', 'analysis');
   await mkdir(folder, { recursive: true });
   const sources = new Map(),
@@ -192,22 +198,14 @@ export async function analyze(root, film, assets, base) {
       const info = await assets.inspect(src);
       if (!sources.has(src)) {
         const vtt = await transcript(src, assets, info.stamp[1]);
-        const key = revOf(JSON.stringify(['scan2', src, info.stamp, vtt.digest]));
-        const cache = join(folder, key + '.json');
-        let scan = await readFile(cache, 'utf8')
-          .then(JSON.parse)
-          .catch(() => null);
-        if (scan)
-          for (const sheet of scan.sheets) if (!(await stat(join(folder, sheet.file)).catch(() => null))?.size) scan = null;
-        if (!scan) {
-          scan = await scanSource(assets.path(src), info, vtt.cues, folder, key);
-          const tmp = cache + '.' + randomUUID();
-          await writeFile(tmp, JSON.stringify(scan));
-          await rename(tmp, cache);
-        }
-        versions.push(key);
+        const file = assets.path(src);
+        const {key,scan:raw,hit} = await loadScan(root,folder,file,info,scope,
+          (dir,id) => scanSource(file, info, dir, id, vtt.cues));
+        const scan = classify(raw,info,vtt.cues);
+        versions.push([key,vtt.digest]);
         sources.set(src, {
           ...scan,
+          cacheHit: hit,
           src,
           duration: info.duration,
           video: info.video,
@@ -225,6 +223,7 @@ export async function analyze(root, film, assets, base) {
     }
   }
   const token = revOf(JSON.stringify([base, versions, guards]));
+  if (warm) return {sources,guards,token,lines:[]};
   const lines = [JSON.stringify({ base, analysis: token, stage: film.value.stage, tracks })];
   let remaining = 16000;
   for (const { zones, sheets, speech, ...s } of sources.values()) {
@@ -256,7 +255,7 @@ export async function analyze(root, film, assets, base) {
     await writeFile(list, JSON.stringify(guards));
     lines.push(JSON.stringify({ guards: guards.slice(0, 60), total: guards.length, allGuards: relative(root, list) }));
   } else lines.push(JSON.stringify({ guards }));
-  return { lines, guards, token };
+  return { lines, guards, token, sources };
 }
 
 // Check source seconds, never finished timeline offsets. Linked sound-only rows must follow picture cuts.
@@ -275,6 +274,7 @@ export function guardPlan(film, plan, report) {
   for (const g of report.guards) {
     const edit = edits.get(g.index);
     if (!edit || released.has(g.id)) continue;
+    if (edit.gain === 0 && film.value.tracks[g.index].clips.find(c => c.id === g.clip)?.volume !== 0) throw Error('Protected source audio: ' + g.id);
     const clip = film.value.tracks[g.index].clips.find((c) => c.id === g.clip);
     const ranges = edit.keep
       ? edit.keep.filter(([id]) => id === g.clip).map(([, a, b]) => [a, b])

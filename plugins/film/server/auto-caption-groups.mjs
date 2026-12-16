@@ -6,6 +6,12 @@ import { kindOf } from '../lib/film-doc.mjs';
 import { transcript } from './media-analysis.mjs';
 
 const customer = 'zhugo-nongji-koubo';
+const ma = 'mago-nongji-koubo';
+const zhao = 'zhaojie-nongji-koubo';
+function speakerStyle(profile, active, preset) {
+  if (profile === zhao) return {font:'song',size:active ? 76 : 64,color:active ? '#ffd47d' : '#fffbf3',motion:active ? 'pop' : 'up'};
+  if (profile === ma) return {font:'song',size:active ? 102 : 60,color:active ? (preset === 'tag' ? '#ff554b' : '#fff1ae') : '#ffffff',motion:active ? 'pop' : 'up'};
+}
 const round = (n) => Math.round(n * 1000) / 1000;
 const patterns = [
   ['model_number', /^(.{1,8}?)(\d{3,5})([-－][a-zA-Z0-9]{1,7})([。！!]?)$/u],
@@ -165,7 +171,7 @@ function topic(text) {
 export function autoGroups(vtt, options, lookup) {
   check(
     options &&
-      ['speech', customer].includes(options.profile) &&
+      ['speech', customer, ma, zhao].includes(options.profile) &&
       Object.keys(options).every((k) => ['profile', 'picks', 'skip', 'picksOnly'].includes(k)),
     'expected speech profile or selected skill'
   );
@@ -284,6 +290,7 @@ export function autoGroups(vtt, options, lookup) {
         : zh
         ? style(roles[j])
         : {}),
+      ...speakerStyle(profile, j === (choice.emphasis ?? (['number_emphasis','model_number'].includes(preset) ? roles.indexOf('number') : 1)),preset),
       ...(!timed ? { motion: 'none' } : {}),
     }));
     specs.push({
@@ -293,7 +300,7 @@ export function autoGroups(vtt, options, lookup) {
       elements,
       align,
       x: align === 'left' ? 12 : align === 'right' ? 88 : 50,
-      y: choice.y ?? 68,
+      y: choice.y ?? (profile === zhao ? 70 : 68),
       ...(!timed ? { motion: 'up', duration: 0.18 } : {}),
       ...(zh ? { exit: 0.09 } : {}),
     });

@@ -93,7 +93,7 @@ export async function look(args, opts = {}) {
           return r.width && r.height && (r.left < frame.left + frame.width * .04 || r.right > frame.right - frame.width * .04 ||
             r.top < frame.top + frame.height * .04 || r.bottom > frame.bottom - frame.height * .04);
         }));
-        if (unsafe) warnings.push('Caption outside 4% safe area at ' + fmt(t) + 's');
+        if (unsafe) warnings.push('Caption outside 4% safe area at ' + fmt(t));
       }
       return film.capture({ format: 'png' });
     };

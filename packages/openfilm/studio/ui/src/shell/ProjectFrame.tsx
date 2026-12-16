@@ -217,13 +217,19 @@ export function useProjectFrame(projectId: string) {
     if (!ok) return [];
     return folder ? (typeof answer.path === 'string' ? [answer.path] : []) : Array.isArray(answer.paths) ? answer.paths.map(String) : [];
   }, [postJson]);
+  const warmImport = React.useCallback((files: string[]) => {
+    if (!files.some(f => /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f))) return;
+    void postJson('/api/plugins/film/projects/' + encodeURIComponent(projectId) + '/prepare-import', { files }).catch(() => {});
+  }, [projectId, postJson]);
   const onBring = React.useCallback(async (paths: string[], into: string, mode: 'auto' | 'link'): Promise<string[]> => {
     const { ok, answer } = await postJson(`${projectApi}/files/bring`, { paths, into, mode });
     if (!ok) throw new Error(String(answer.error ?? t('assets.uploadFailed')));
     /* big media that could only come in as a second copy was left where it is kept, and linked: said, so it is no surprise */
     if (mode === 'auto' && Array.isArray(answer.linked) && answer.linked.length) showToast(t('media.keptInPlace').replace('{n}', String(answer.linked.length)));
-    return Array.isArray(answer.landed) ? answer.landed.map(String) : [];
-  }, [projectApi, postJson, t, showToast]);
+    const landed = Array.isArray(answer.landed) ? answer.landed.map(String) : [];
+    warmImport(landed);
+    return landed;
+  }, [projectApi, postJson, t, showToast, warmImport]);
   const onRelink = React.useCallback(async (path: string, folder: boolean): Promise<MediaResult> => {
     const to = (await onPick(t('media.pickRelink'), folder));
     if (to === 'no-dialog' || !to.length) return 'ok';
@@ -313,8 +319,9 @@ export function useProjectFrame(projectId: string) {
       if (body.unreadable) toast.show(t('assets.unreadable').replace('{name}', file.name).replace('{why}', body.unreadable));
       onProgress(i, 1, body.path);
     }
+    warmImport(landed);
     return landed;
-  }, [projectApi, t, toast, onBring]);
+  }, [projectApi, t, toast, onBring, warmImport]);
   const onMove = React.useCallback(async (from: string, to: string) => mediaResult(await fetch(`${projectApi}/files`, {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to }),
   })), [projectApi]);

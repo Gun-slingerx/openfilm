@@ -178,3 +178,63 @@ test('transcript changes invalidate the analysis even when film has not changed'
   await writeFile(file('camera.vtt'), vtt.replace('产品', '机器'));
   assert.match((await run({ base, analysis, tracks: [{ role: 'main', keep: [['camera', 0, 6]] }] })).lines[0], /stale analysis/);
 });
+
+test('speech recipe validates, retimes ASR and overlapping SFX and preserves source guards', async t => {
+  const { file,root,read } = await setup(t);
+  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=d=0.2',file('tap.wav')]);
+  const [header,source,protectedData] = await read();
+  const {base,analysis} = header;
+  assert.equal(source.cacheHit,false);
+  assert.equal((await read())[1].cacheHit,true);
+  const plan = {base,analysis,recipe:{
+    keep:[['camera',0,1],['camera',5,6]], captions:'transcript',
+    replace:[[1,'100马力']], picks:[{cueIndex:1,preset:'number_emphasis',parts:['100','马力']}],
+    profile:'mago-nongji-koubo',sounds:[[1,'tap.wav',.2],[1,'tap.wav',.3,.1]]
+  }};
+  const apply = input => editPlan({plan:input},{cwd:root,project:root},async()=>['preview']);
+  const before = await readFile(file('film.html'),'utf8');
+  assert.match((await apply(plan)).lines.join(' '),/Protected/);
+  plan.reviewed = protectedData.guards.map(g => ({id:g.id,reason:'synthetic test interval'}));
+  const dry = await apply({...plan,validateOnly:true});
+  assert.match(dry.lines.join(' '),/Validated without changes/);
+  assert.equal(await readFile(file('film.html'),'utf8'),before);
+  const result = await apply(plan);
+  assert.match(result.lines[0],/^Applied/);
+  const {value} = await readProjectFilm(root);
+  assert.equal(value.tracks.length,4);
+  assert.deepEqual(value.tracks.slice(2).map(track=>track.clips[0].at),[1,1.1]);
+  const body = await readFile(file(value.tracks[0].captions.src),'utf8');
+  assert.match(body,/cutflow-group-v1/);
+  assert.match(body,/00:00:01.000 --> 00:00:02.000/);
+  assert.match((await apply(plan)).lines[0],/Stale/);
+});
+
+test('recipe refuses clipping a spoken line and preserves the original film', async t => {
+  const {root,read,file} = await setup(t);
+  const [{base,analysis}] = await read();
+  const before = await readFile(file('film.html'),'utf8');
+  const result = await editPlan({plan:{base,analysis,recipe:{keep:[['camera',.5,6]],captions:'transcript'}}},{cwd:root,project:root});
+  assert.match(result.lines[0],/crosses a sentence/);
+  assert.equal(await readFile(file('film.html'),'utf8'),before);
+});
+
+test('import cache deduplicates concurrent scans and is isolated per conversation', async t => {
+  const {root,file} = await setup(t);
+  const {loadScan} = await import('./scan-cache.mjs');
+  const folder = file('.openfilm/cache/analysis');
+  await mkdir(folder,{recursive:true});
+  const path = file(clip.src);
+  const {size,mtimeMs} = await stat(path);
+  let count = 0;
+  const scan = scope => loadScan(root,folder,path,{stamp:[size,mtimeMs]},scope,async()=>{
+    count++;
+    return {sheets:[],changes:[],levels:[]};
+  });
+  const a = 'a'.repeat(64);
+  const results = await Promise.all([scan(a),scan(a)]);
+  assert.equal(count,1);
+  assert.equal(results.filter(x=>x.hit).length,1);
+  assert.equal((await scan(a)).hit,true);
+  assert.equal((await scan('b'.repeat(64))).hit,false);
+  assert.equal(count,2);
+});

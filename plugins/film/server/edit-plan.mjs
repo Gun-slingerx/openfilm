@@ -12,6 +12,7 @@ import { groupPresets, readGroups, writeGroups } from '../lib/caption-groups.mjs
 import { SPEECH_NOTE, CLIPS_NOTE } from '../lib/captions.mjs';
 import { EMPTY_FILM, changeProjectFilm, readProjectFilm, revOf } from './film.mjs';
 
+import { expandRecipe, recipeGuide } from './speech-recipe.mjs';
 import { autoGroups, sourceWords } from './auto-caption-groups.mjs';
 import { analyze, guardPlan } from './media-analysis.mjs';
 import { resolveTracks, captionChecks, syncChecks } from './edit-checks.mjs';
@@ -169,8 +170,9 @@ async function compile(film, plan, assets, errors) {
       const { patchCues = patchGroups !== undefined || autoOnly ? [] : undefined } = edit;
       if ((groups !== undefined && !Array.isArray(groups)) || (groups !== undefined && !cues) || (patchGroups !== undefined && (!Array.isArray(patchGroups) || !patchGroups.length)))
         throw Error('Use groups with cues or nonempty patchGroups on an existing caption track');
-      if (Object.keys(edit).some((k) => !['index', 'keep', 'clips', 'cues', 'styles', 'regions', 'patchCues', 'groups', 'patchGroups', 'autoGroups'].includes(k)))
+      if (Object.keys(edit).some((k) => !['index', 'keep', 'gain', 'clips', 'cues', 'styles', 'regions', 'patchCues', 'groups', 'patchGroups', 'autoGroups'].includes(k)))
         throw Error('Unexpected track field');
+      if (edit.gain !== undefined && (!keep || !Number.isFinite(edit.gain) || edit.gain < 0 || edit.gain > 1)) throw Error('gain requires keep and a level in [0,1]');
       const before = index === undefined ? { clips: [] } : film.value.tracks[index];
       if (!before || before.locked || (index !== undefined && (!Number.isInteger(index) || used.has(index))))
         throw Error('Unknown, repeated or locked track ' + index);
@@ -227,6 +229,7 @@ async function compile(film, plan, assets, errors) {
         if (before.captions) throw Error('Cannot replace captions with media');
         if (styles || regions) throw Error('Only cues accept styles or regions');
         row.clips = keep ? sequence(before, keep) : structuredClone(clips);
+        if (edit.gain !== undefined) for (const clip of row.clips) clip.volume = edit.gain;
       }
       if (index !== undefined) value.tracks[index] = row;
       else if (cues) top.push(row);
@@ -382,6 +385,51 @@ async function preview(root, rev, ranges, assets, checkCaptions = false, verifyM
   return result.lines;
 }
 
+// Single low-priority import queue. No transcription requests or timeline writes.
+const imports = new Map();
+let warming = false;
+export function enqueueAnalysis(root, files, scope) {
+  if (!Array.isArray(files)) return;
+  for (const src of files.slice(0,100)) {
+    if (typeof src !== 'string' || !src.startsWith('assets/') || /[\\%?#]|(?:^|\/)\.{1,2}\//.test(src) || kindOf({src}) !== 'video') continue;
+    if (imports.size >= 100) break;
+    imports.set(JSON.stringify([root,src]), {root,src,scope});
+  }
+  if (warming || !imports.size) return;
+  warming = true;
+  setTimeout(async () => {
+    try {
+      while (imports.size) {
+        const [id, job] = imports.entries().next().value;
+        try {
+          const assets = media(job.root);
+          const info = await assets.inspect(job.src);
+          if (info.duration <= 900) {
+            const film = {value:{tracks:[{clips:[{src:job.src,id:'import'}]}]}};
+            await analyze(job.root,film,assets,'import',job.scope,true);
+          }
+        } catch { /* Files can be moved after import. Analyze on demand and report there. */ }
+        finally { imports.delete(id); }
+      }
+    } finally { warming = false; }
+  },1500).unref();
+}
+
+export async function prepareMedia(_, {cwd: root, project}) {
+  try {
+    if (!root || root !== project) throw Error('Expected timeline folder');
+    const started = Date.now();
+    const film = await readProjectFilm(root);
+    if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
+    if (!film.value) throw Error(film.problems.join(' '));
+    const assets = media(root);
+    const {sources} = await analyze(root,film,assets,await baseFor(root,film,assets));
+    const items = [...sources.values()];
+    return { lines:[JSON.stringify({videos:items.length, reused:items.filter(s => s.cacheHit).length,
+      missingTranscripts:items.filter(s => s.hasAudio && !s.speech.length).length,ms:Date.now()-started})] };
+  } catch(e) { return {ok:false,lines:[e.message]}; }
+}
+
 export async function analyzeMedia(_, ctx) {
   return editPlan({ analyzeOnly: true }, ctx);
 }
@@ -399,25 +447,51 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
     if (!film.value) throw Error(film.problems.join('\n'));
     const assets = media(root);
-    const fast = analyzeOnly || process.env.CUTFLOW_DEEPSEEK_EDIT === '1' || plan?.analysis !== undefined;
+    const mode = process.env.CUTFLOW_EDIT_MODE ?? 'standard';
+    const fast = !!plan?.recipe || analyzeOnly || process.env.CUTFLOW_DEEPSEEK_EDIT === '1' || plan?.analysis !== undefined;
     if (!plan && !review) {
       if (!fast) return await context(root, film, assets);
       const report = await analyze(root, film, assets, await baseFor(root, film, assets));
-      return { lines: [fastInstructions, ...report.lines] };
+      return { lines: [fastInstructions + '\n' + recipeGuide, ...report.lines] };
     }
+    if (plan && !plan.validateOnly && process.env.CUTFLOW_EDIT_LIMIT === '1')
+      throw Error('Repair budget exhausted on this timeline. Stop editing, report unresolved checks and continue to next target.');
     if (plan && review) throw Error('Supply plan or review separately');
     if (plan && (await baseFor(root, film, assets)) !== plan.base) throw Error('Stale base. Refresh edit-plan.');
     const errors = [];
-    if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'checks', 'analysis', 'reviewed'].includes(k)))
+    if (plan?.recipe !== undefined) plan = await expandRecipe(plan, film.value.tracks, assets, sequence, mode);
+    if (plan?.validateOnly !== undefined && typeof plan.validateOnly !== 'boolean') throw Error('validateOnly must be boolean');
+    if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'checks', 'analysis', 'reviewed', 'validateOnly'].includes(k)))
       throw Error('Unexpected plan field');
     if (plan) {
       plan = resolveTracks(plan, film.value.tracks);
-      if (fast) guardPlan(film, plan, await analyze(root, film, assets, plan.base));
+      if (fast) guardPlan(film, plan, await analyze(root, film, assets, plan.base, undefined, true));
     }
     const { value, pending, summaries = [] } = plan ? await compile(film, plan, assets, errors) : { value: film.value, pending: new Map() };
     if (errors.length) return { ok: false, lines: ['Not applied', ...errors] };
     if (fast && plan) syncChecks(film.value, value, errors);
+    const limit = mode === 'fast' ? 1 : mode === 'detailed' ? 6 : 3;
     const report = await inspectPlan(value, pending, assets, review ?? plan?.checks ?? [], errors, fast);
+    // Explicit review only draws requested moments. Patches use the changed cues even
+    // when an unrelated long sentence occurs earlier in the film.
+    if (fast && review?.length) report.ranges = windows(review,report.duration);
+    if (fast && plan && !plan.checks?.length && plan.tracks.every(e => e.patchCues || e.patchGroups)) {
+      const points = [];
+      for (const edit of plan.tracks) {
+        const cues = pending.get(value.tracks[edit.index].captions.src)?.cues ?? [];
+        for (const [n] of edit.patchCues ?? []) points.push(cues[n]);
+        for (const g of edit.patchGroups ?? []) points.push(g.id ? cues.find(c => c.id === g.id) : cues[g.cueIndex]);
+      }
+      const selected = points.filter(Boolean).slice(0,limit);
+      if (selected.length) report.ranges = windows(selected.map(c => (c.start+c.end)/2),report.duration);
+    }
+    if (fast && !review && process.env.CUTFLOW_EDIT_MODE) {
+      if (!plan?.checks?.length && !report.warnings.length && !plan?.tracks.every(edit => edit.patchCues || edit.patchGroups)) {
+        const samples = Array.from({length:limit},(_,i) => round(report.duration*(i+.5)/limit));
+        report.ranges = windows(samples,report.duration);
+      }
+      report.ranges = report.ranges.slice(0,limit);
+    }
     if (errors.length) return { ok: false, lines: ['Not applied', ...errors] };
     if (plan && (await baseFor(root, film, assets)) !== plan.base) throw Error('Caption changed. Refresh edit-plan.');
     if (fast && plan)
@@ -425,8 +499,10 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
         const now = await stat(assets.path(src));
         if (info.stamp[0] !== now.size || info.stamp[1] !== now.mtimeMs) throw Error('Media changed. Refresh analyze-media.');
       }
+    if (plan?.validateOnly) return { lines: ['Validated without changes', ...report.warnings, JSON.stringify({duration:report.duration, groups:summaries, ranges:report.ranges})] };
     const unchanged = plan && !pending.size && summaries.length === plan.tracks.length;
     const rev = plan && !unchanged ? (await commit(root, film.rev, value, pending)).rev : film.rev;
+    if (plan && !unchanged && process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
     lines.push((unchanged ? 'Unchanged ' : plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
     if (summaries.length) lines.push('Caption groups: ' + JSON.stringify(summaries));
     if (fast && plan) {
@@ -434,7 +510,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
         const current = await readProjectFilm(root);
         if (current.rev !== rev) throw Error('Timeline changed');
         const base = await baseFor(root, current, assets);
-        const next = await analyze(root, current, assets, base);
+        const next = await analyze(root, current, assets, base, undefined, true);
         lines.push(
           JSON.stringify({
             base,
