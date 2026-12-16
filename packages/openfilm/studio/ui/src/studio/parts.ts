@@ -32,6 +32,7 @@ type SettingsPart = React.ComponentType & {
 
 /** What each place takes. */
 export interface Parts {
+  'library.captionTemplates': React.ComponentType;
   'history.preview': React.ComponentType<{ projectId: string; commit: string | null }>;
   'settings': SettingsPart;
   'settings.developer': SettingsPart;

@@ -1504,7 +1504,7 @@ export class AgentSession {
       /* the command line the agent's process was started with: its own program, or the app's Node running its adapter (or Pi) */
       command: native ? [native.cmd, ...native.args] : [node.command, ...asNode(/** @type {string} */ (script))],
       adapter: this.spec.adapter ?? null,
-      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD/i.test(k) ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
+      env: Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, /KEY|TOKEN|SECRET|PASSWORD|CUTFLOW_TIMELINE_SESSION/i.test(k) ? '(hidden)' : k === 'OPENFILM_PI' ? JSON.parse(v) : v])),
       ...(env.CODEX_CONFIG ? { codexConfig: JSON.parse(env.CODEX_CONFIG) } : {}),
       path: { first: this.opts.binDir ?? null, last: this.opts.fallbackDir ?? null },
       fromShell: this.spec.fromShell ? Object.keys(shell).sort() : 'all',

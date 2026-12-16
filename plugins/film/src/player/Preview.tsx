@@ -97,6 +97,8 @@ type Props = {
   /** the film's frame rate (frames a second, 29.97 as 30000/1001): playing draws each of its frames, none between */
   fps?: number;
   onInfo(info: FilmInfo): void;
+  /** Temporary replacement of one cue in the live picture, never written to the film. */
+  captionTrial?: { src: string; group: { id: string } } | null;
   /**
    * A key pressed while the picture had focus (key events do not cross documents), after the stage's own listeners
    * had it: `defaultPrevented` when one of them used it. The web page already kept the browser's own action for the
@@ -138,7 +140,7 @@ const HOLD_POLL_MS = 100;
 const PLAY_CUE_MS = 12_000;
 type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; finish?: (ready?: boolean | null) => void };
 
-export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, onPictureReady, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, children }, ref) {
+export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, captionTrial, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, onPictureReady, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, children }, ref) {
   const t = useT();
   const origin = new URL(folder).origin;
   const [frames, setFrames] = useState<PreviewFrame[]>(managed ? [] : [{ key: 1, ready: false }]);
@@ -184,6 +186,8 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   onSpansRef.current = onSpans;
   const onUndecodedRef = useRef(onUndecoded);
   onUndecodedRef.current = onUndecoded;
+  const trial = useRef(captionTrial);
+  trial.current = captionTrial;
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
   const onPictureReadyRef = useRef(onPictureReady);
@@ -196,6 +200,9 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     if (key == null) return;
     elements.current.get(key)?.contentWindow?.postMessage({ source: 'openfilm-studio', ...message }, origin);
   };
+  useLayoutEffect(() => {
+    for (const key of up.current) post(key, { type: 'caption-trial', trial: captionTrial ?? null });
+  }, [captionTrial, origin]);
   /*
    * Playing: the line the film plays on (null while still), told to the frame shown, and to a frame that comes up
    * meanwhile once it shows. The line is on this page's clock; each frame's clock starts elsewhere (another document,
@@ -505,6 +512,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         frameInfo.current.set(key, m as FilmInfo);
         if (!managed) onInfo(m as FilmInfo);
         up.current.add(key);
+        if (trial.current) post(key, { type: 'caption-trial', trial: trial.current });
         post(key, { type: 'vision-preview', options: { mode: effectModeRef.current } });
         if (rendered.current.length) post(key, { type: 'renders', list: rendered.current });
         /* where its clock is: first by where each clock started, then by pings */

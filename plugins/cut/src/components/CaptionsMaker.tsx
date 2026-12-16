@@ -6,19 +6,22 @@
 import * as React from 'react';
 import { useT } from 'openfilm/studio/react';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from '@openfilm/film/page';
+import { CaptionTemplateLibrary } from './CaptionTemplateLibrary';
 import { InspectorPanel } from './InspectorPanel';
 
 export function CaptionsMaker({ actions, width, onClose }: { actions: CaptionsActions; width: number; onClose: () => void }) {
   const t = useT();
-  const [source, setSource] = React.useState<CaptionsSource>('speech');
+  const [source, setSource] = React.useState<CaptionsSource | 'templates'>('speech');
   const tabs = [
     { id: 'speech', label: t('plugin.cut.assetDrawer.captionsFromSpeech') },
     { id: 'file', label: t('plugin.cut.assetDrawer.captionsFromFile') },
     { id: 'hand', label: t('plugin.cut.assetDrawer.captionsByHand') },
+    { id: 'templates', label: '组合模板库' },
   ];
   return (
-    <InspectorPanel title={t('plugin.cut.assetDrawer.cat_captions')} width={width} onClose={onClose} tabs={tabs} tab={source} onTab={(id) => setSource(id as CaptionsSource)}>
-      <div data-captions-maker="" className="-mx-3 flex h-full min-h-0 flex-col"><CaptionsPane actions={actions} source={source} /></div>
+    <InspectorPanel title={t('plugin.cut.assetDrawer.cat_captions')} width={width} onClose={onClose} tabs={tabs} tab={source} onTab={(id) => setSource(id as typeof source)}>
+      {source === 'templates' ? <CaptionTemplateLibrary inline close={onClose} /> :
+      <div data-captions-maker="" className="-mx-3 flex h-full min-h-0 flex-col"><CaptionsPane actions={actions} source={source} /></div>}
     </InspectorPanel>
   );
 }

@@ -4,6 +4,7 @@
 // Studio plays and exports by; how each looks is the file's own CSS. Track 0, the first <section>, is on top.
 import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipFade, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
 import { override, restore } from './overrides.mjs';
+import { readGroups, mountGroup } from './caption-groups.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
@@ -2299,6 +2300,7 @@ async function readCaptions(layer) {
   }
   const vtt = readVtt(await res.text());
   layer.cues = vtt.cues;
+  layer.groups = readGroups(vtt);
   layer.regions = new Map(vtt.regions.map((r) => regionBox(r)).map((r) => [r.id, r]));
   layer.css.textContent = cueCss(vtt.styles.join('\n'), `[data-film-captions="${layer.ti}"]`);
   /* the fonts it names, loaded before a frame is drawn with them (they are shown only once loaded) */
@@ -2364,6 +2366,22 @@ function cueElement(layer, cue) {
 
 /** @type {WeakMap<Element, { words: { el: Element, at: number, past: boolean | null, future: boolean | null }[], anims: Map<Animation, number>, read: boolean }>} */
 const cuesKept = new WeakMap();
+const groupDraws = new WeakMap();
+// The trial lives only in this editor frame. Leave the file, track order and other captions alone.
+let captionTrial = null;
+function previewCaption(next) {
+  for (const layer of captionLayers) {
+    for (const [cue, el] of layer.on) {
+      if ((layer.src === captionTrial?.src && cue.id === captionTrial.group.id)
+        || (layer.src === next?.src && cue.id === next.group.id)) {
+        el.remove();
+        layer.on.delete(cue);
+      }
+    }
+  }
+  captionTrial = next;
+  if (shownT != null) drawCaptions(shownT);
+}
 /** The caption tracks at film second t: the cues on now shown, their words past and future, their animations at their own time. */
 function drawCaptions(t) {
   for (const layer of captionLayers) {
@@ -2372,6 +2390,17 @@ function drawCaptions(t) {
     for (const [cue, el] of layer.on) if (!now.has(cue)) { el.remove(); layer.on.delete(cue); }
     for (const cue of now) {
       let el = layer.on.get(cue);
+      const group = layer.src === captionTrial?.src && cue.id === captionTrial.group.id
+        ? captionTrial.group : layer.groups?.get(cue);
+      if (group) {
+        if (!el) {
+          const { box, draw } = mountGroup(layer.el, group);
+          layer.on.set(cue, el = box);
+          groupDraws.set(box, draw);
+        }
+        groupDraws.get(el)(t - cue.start, cue.end - t);
+        continue;
+      }
       /* what is kept of a cue while it is on: its timed words, and the animations held so far */
       let kept = el ? cuesKept.get(el) : null;
       if (!el || !kept) {
@@ -2673,6 +2702,7 @@ function describe(c, el) {
 }
 
 window.__filmEditor = {
+  previewCaption,
   canScrub,
   showCachedSeek,
   prepareSeekPages,

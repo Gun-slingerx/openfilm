@@ -44,6 +44,7 @@
  * from its own record (agent-records.mjs), or from the log it was started with in Developer mode (agent-logs.mjs),
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
+import { timelineTools } from './timeline-tools.mjs';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -183,11 +184,11 @@ export function agentProblem(entry, step, e, turnId = null) {
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`) and OpenFilm's own tools there, the
  * plugins' actions (`actionsDoorFor`).
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
- *           readDeepseekKey?: () => Promise<string | null>, harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
+ *           studioApi?: Function, readDeepseekKey?: () => Promise<string | null>, harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
  *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, readDeepseekKey = async () => null, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binDir = null, fallbackDir = null, env = {}, readDeepseekKey = async () => null, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
   const agentEnv = async (agent) => {
     const key = agent === 'deepseek' ? await readDeepseekKey() : null;
     return key ? { ...env, DEEPSEEK_API_KEY: key } : env;
@@ -210,7 +211,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   /** the agent the chat last started a conversation with: the one Studio's own questions go to (`ask`) */
   let lastAgent = null;
   /** the folders a turn is running in now: what a project cannot be deleted from under */
-  const working = () => [...new Set([...sessions.values()].filter((entry) => entry.running > 0).map((entry) => entry.cwd))];
+  const working = () => [...new Set([...sessions.values()].filter((entry) => entry.running > 0).flatMap(entry => entry.timelines?.target ? [entry.cwd, entry.timelines.target] : [entry.cwd]))];
   /** the folders where an agent waits for the person's answer (a permission, a question): told on each change */
   const tellAsking = () => onAsking([...new Set([...sessions.values()].filter((entry) => entry.pending.size > 0).map((entry) => entry.cwd))]);
   const handle = (channel, fn) => ipcMain.handle(channel, (event, opts) => {
@@ -248,6 +249,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     if (!entry) return;
     /* closed here (quitting, the agent disconnected): its turn's end is not one to tell the person of */
     entry.closing = true;
+    entry.timelines?.close();
     for (const answer of entry.pending.values()) answer(null);
     entry.session.close();
     sessions.delete(key);
@@ -315,6 +317,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const pending = new Map();
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
     try {
+      if (studioApi && meta?.sessionId) {
+        entry.timelines = await timelineTools({
+          studioApi, cwd, conversation: meta.sessionId,
+          changed: () => onWorking(working()),
+          record: data => entry.turn?.file?.write('timeline', data),
+        });
+      }
       entry.session = new AgentSession({
         agent,
         cwd,
@@ -323,7 +332,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
-        env: { ...await agentEnv(agent), ...(agent === 'deepseek' ? { CUTFLOW_DEEPSEEK_EDIT: '1' } : {}), OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
+        env: { ...await agentEnv(agent), ...entry.timelines?.env, ...(agent === 'deepseek' ? { CUTFLOW_DEEPSEEK_EDIT: '1' } : {}), OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),
@@ -350,6 +359,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           noticeAsking(entry, requestId);
         }),
         onExit: (info) => {
+          entry.timelines?.close();
           /* ended by itself (not closed here), and not well: a problem */
           if (sessions.get(key) === entry && info.code) noteProblem(entry, 'exit', new Error(`${AGENTS[agent]?.label ?? agent}'s process ended with code ${info.code}.`), entry.turn && !entry.turn.done ? entry.turn.meta?.turnId : null);
           send(entry, key, { kind: 'exit', ...info });
@@ -368,6 +378,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       return { ok: true, key, info: { ...info, authMethods: [], mcp: false } };
     } catch (e) {
       const result = { ok: false, error: e instanceof Error ? e.message : String(e), ...(e?.code ? { code: String(e.code) } : {}) };
+      entry.timelines?.close();
       onConnectionResult(agent, e);
       if (meta?.turnId) {
         const raw = sentError(e);
@@ -390,7 +401,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const meta = opts?.meta && typeof opts.meta === 'object' ? opts.meta : null;
     const recovering = meta?.recovery === true;
     const recover = recovering && !meta?.handoff;
-    if (recovering && entry.running > 0) {
+    if ((recovering || entry.timelines) && entry.running > 0) {
       return { ok: false, error: 'This agent cannot resume the task in its current state.' };
     }
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
@@ -412,6 +423,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     /* the error as the agent sent it (ACP's code, message and data), for the turn log */
     let raw = null;
     try {
+      entry.timelines?.begin(meta);
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
       const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
@@ -428,6 +440,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         if (!e?.balance) noteProblem(entry, 'prompt', e, meta?.turnId ?? null);
       }
     } finally {
+      entry.timelines?.end();
       clearTimeout(turn?.stopTimer);
       activePrompts--;
       entry.running -= 1;
@@ -519,6 +532,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     if (entry.running > 0 && turn && !turn.done) {
       if (turn.stopRequested) return { ok: true };
       turn.stopRequested = true;
+      entry.timelines?.end();
       turn.stopTimer = setTimeout(() => {
         if (sessions.get(key) === entry && entry.turn === turn && entry.running > 0) close(key);
       }, STOP_GRACE_MS);

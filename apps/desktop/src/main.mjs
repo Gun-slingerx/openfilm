@@ -1231,6 +1231,7 @@ async function start() {
     } });
   }
   localAgents = registerLocalAgentIpc(ipcMain, {
+    studioApi,
     readDeepseekKey: async () => studio?.readDeepseekKey() ?? null,
     trusted: fromPage,
     log,

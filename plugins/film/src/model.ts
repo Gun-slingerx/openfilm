@@ -60,6 +60,7 @@ export { ZOOM_MIN as VIEWER_ZOOM_MIN } from './lib/viewer-zoom.ts';
 
 /* subtitles */
 export * from '../lib/captions.mjs';
+export { readGroups, writeGroups, groupRoles, transferGroups, mountGroup } from '../lib/caption-groups.mjs';
 export * from './lib/caption-edits.ts';
 export * from './lib/caption-look.ts';
 export { FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS } from '../server/film-subtitle.mjs';

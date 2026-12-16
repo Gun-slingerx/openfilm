@@ -1793,7 +1793,8 @@
      */
     captions() {
       const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-      return (hooks()?.captions?.() ?? []).map(({ el, ...cue }) => ({ ...cue, box: rect(el), text: rect(el.querySelector('.cue-text') ?? el) }));
+      return (hooks()?.captions?.() ?? []).map(({ el, ...cue }) => ({ ...cue, box: rect(el), text: rect(el.querySelector('.cue-text') ?? el),
+        ...(el.dataset.groupScale ? { groupScale:Number(el.dataset.groupScale), parts:[...el.querySelectorAll('[data-role]')].map(p=>+p.style.opacity ? rect(p) : null) } : {}) }));
     },
     vision({ id }) { return hooks()?.vision?.(id) ?? { phase: 'idle' }; },
     visionPreview(args) { hooks()?.visionPreview?.(args); },
@@ -1813,9 +1814,20 @@
      * Show cues of a caption track moved by (dx, dy) stage px and scaled by `k` about their middle, not kept yet (`ids`
      * null: every one; none of them: in place again).
      */
-    captionShift({ track, ids, dx, dy, k }) {
+    captionShift({ track, ids, dx, dy, k, part }) {
       for (const cue of hooks()?.captions?.() ?? []) {
         if (cue.track !== track || (ids && !ids.includes(cue.id))) continue;
+        if(cue.el.dataset.groupScale) {
+          if(!ids && (dx || dy || k!==1)) continue;
+          const target = part>=0 ? cue.el.querySelectorAll('[data-role]')[part] : cue.el.querySelector('.cue-text');
+          if(target) {
+            target.style.position='relative';
+            target.style.left=dx/Number(cue.el.dataset.groupScale)+'px';
+            target.style.top=dy/Number(cue.el.dataset.groupScale)+'px';
+            target.style.scale=k!==1?String(k):'';
+          }
+          continue;
+        }
         cue.el.style.translate = dx || dy ? `${dx}px ${dy}px` : '';
         cue.el.style.scale = k && k !== 1 ? String(k) : '';
         /* a cue in a region is held to its box: shown whole while it is dragged out of it */

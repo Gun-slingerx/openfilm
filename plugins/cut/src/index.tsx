@@ -11,6 +11,7 @@ import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProjectView } from './components/ProjectView';
 import { addPluginWords, openProject, provideParts } from 'openfilm/studio';
+import { CaptionLibraryEntry } from './components/CaptionTemplateLibrary';
 import { CutSettings } from './components/cut-settings';
 
 /* Cut's own words (i18n/), said as `plugin.cut.…` */
@@ -18,7 +19,7 @@ addPluginWords('cut', import.meta.glob('../i18n/*.json', { eager: true, import: 
 
 /** Cut's page module activated, as its element loads: what it gives the editor's places (its own settings). */
 export function activate({ plugin }: { plugin: string }): void {
-  provideParts(plugin, { settings: CutSettings });
+  provideParts(plugin, { settings: CutSettings, 'library.captionTemplates': CaptionLibraryEntry });
 }
 
 export { cut, useCut, type CutChange, type CutClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';

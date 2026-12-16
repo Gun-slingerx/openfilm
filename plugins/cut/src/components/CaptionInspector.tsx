@@ -12,6 +12,8 @@
  * for them once changed. The size is a share of the frame's short side, shown as a % of it.
  */
 import React from 'react';
+import { CaptionTemplateLibrary, type CaptionTrial } from './CaptionTemplateLibrary';
+import { GroupPanel, type GroupEditor } from './CaptionGroupEditor';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
 import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, inheritedCueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
 import { captionLookVars, CaptionPresets, useSavedLooks } from '@openfilm/film/page';
@@ -47,7 +49,12 @@ const num = (v: string | undefined, or = 0) => { const n = Number.parseFloat(v ?
 const colorIn = (shadow: string | undefined) => /(#[0-9a-f]{3,8}|rgba?\([^)]*\))\s*$/i.exec(shadow ?? '')?.[1] ?? 'transparent';
 const clear = (c: string) => !c || c === 'transparent' || c === 'none' || /^#[0-9a-f]{6}00$/i.test(c) || /rgba\([^)]*,\s*0\)$/.test(c);
 
-export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, onTranslated, infoOf, onCut, onAdd }: {
+export function CaptionInspector({ editor, library, setLibrary, trial, sound, projectId, width, onClose, timeMs, onSeek, onTranslated, infoOf, onCut, onAdd }: {
+  editor?: GroupEditor;
+  library: boolean;
+  setLibrary: (open: boolean) => void;
+  trial: CaptionTrial;
+  sound?: (file:File,ms:number)=>void;
   projectId: string;
   width: number;
   onClose: () => void;
@@ -69,15 +76,31 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   const all = useCaptionApplyAll();
   const scope = all ? 'all' : 'selected';
   const [tab, setTabState] = React.useState<Tab>(lastTab);
-  const setTab = (next: string) => { lastTab = next as Tab; setTabState(next as Tab); };
+  const [groupTab, setGroupTab] = React.useState('布局');
+  const setTab = (next: string) => {
+    setLibrary(next === 'templates');
+    if (next === 'templates') return;
+    if (editor?.group) {
+      setGroupTab(next);
+      if (next === '文字' && editor.index < 0) editor.select(0, true);
+    } else {
+      lastTab = next as Tab;
+      setTabState(next as Tab);
+    }
+  };
   const [part, setPartState] = React.useState<'basic' | 'wordart'>(lastPart);
   const setPart = (next: string) => { lastPart = next as 'basic' | 'wordart'; setPartState(next as 'basic' | 'wordart'); };
   const [saved, saveLook, dropLook] = useSavedLooks();
   const ids = React.useMemo(() => [...(sel?.ids ?? [])], [sel]);
-  const tabs = [
+  const templatesTab = { id: 'templates', label: '组合模板库' };
+  const tabs = editor?.group ? [
+    { id: '布局', label: '布局' }, { id: '文字', label: '文字' }, { id: '动画', label: '动画' },
+    templatesTab, { id: '音效', label: '音效' },
+  ] : [
     { id: 'lines', label: t('plugin.cut.captionTrack.tabLines') },
     { id: 'text', label: t('plugin.cut.textInspector.text') },
     { id: 'motion', label: t('plugin.cut.captionTrack.tabMotion') },
+    templatesTab,
   ];
   const vttRef = React.useRef(vtt);
   vttRef.current = vtt;
@@ -97,6 +120,17 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
   }, [vtt, sel, scope, ids]);
   if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[11.5px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.pickHint')}</p></InspectorPanel>;
 
+  if (library) return (
+    <InspectorPanel title="组合字幕模板库" width={width} onClose={onClose} tabs={tabs} tab="templates" onTab={setTab}>
+      {editor ? <CaptionTemplateLibrary key={editor.key} editor={editor} trial={trial} close={() => setLibrary(false)} />
+        : <p className="mt-4 text-xs text-[var(--text-muted)]">请选中一条字幕，再试用组合模板。</p>}
+    </InspectorPanel>
+  );
+  if (editor && sound && (editor.group || editor.setup || editor.locked))
+    return <InspectorPanel title="组合字幕" width={width} onClose={onClose}
+      tabs={editor.setup ? undefined : tabs} tab={editor.group ? groupTab : tab} onTab={setTab}>
+      <GroupPanel key={editor.key} editor={editor} sound={sound} tab={groupTab}/>
+    </InspectorPanel>;
   /**
    * A look written for the scope: `set` the text's variables (a look from before given up for them), `own` WebVTT's
    * own CSS (null: taken away).
@@ -253,6 +287,7 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
 
   return (
     <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose} tabs={tabs} tab={tab} onTab={setTab}>
+      {editor && sound && <GroupPanel key={editor.key} editor={editor} sound={sound}/>}
       {tab === 'lines' ? (
         <Lines key={sel.src} projectId={projectId} vtt={vtt} src={sel.src} ids={ids} timeMs={timeMs} info={infoOf(sel.src)} onSeek={onSeek}
           onEdit={(id, words) => void write(setCueText(vtt, id, words), 'plugin.cut.captionTrack.stepText')}

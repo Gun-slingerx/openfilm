@@ -18,6 +18,9 @@
  *   at its right    the file picked, or what is done to several at once (library/LibraryInspector).
  */
 import * as React from 'react';
+import { usePart } from '@/studio/parts';
+import { useStudioPlugins } from '@/lib/plugins';
+import { activatePlugin } from './surfaces';
 import {
   ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
@@ -753,6 +756,12 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
 }) {
   const t = useT();
   const updates = useUpdatesBySort();
+  const CaptionTemplates = usePart('library.captionTemplates');
+  // The library can be opened before any project has activated Cut.
+  const cutModule = useStudioPlugins()?.find(p => p.id === 'cut' && p.on && !p.skill)?.element;
+  React.useEffect(() => {
+    if (!CaptionTemplates && cutModule) void activatePlugin('cut', cutModule).catch(console.warn);
+  }, [CaptionTemplates, cutModule]);
   const arranged = useLibraryArrangement();
   /* the chat's Assets' kinds, in its order: those the Library keeps (a film's captions and covers are not) */
   const arrangedAll = arrangedCategories(CATEGORIES, arranged);
@@ -874,6 +883,7 @@ function LibraryNav({ spot, onChoose, mediaOn, shelf, width }: {
           {item('recent', <Clock {...mark} />, t('desktopNavigation.libRecent'))}
           {item('starred', <Star {...mark} />, t('desktopNavigation.libStarred'))}
           {/* 项目: every project's own media, each project a folder (its files stay in it) */}
+          {CaptionTemplates && <CaptionTemplates />}
           {item('projects', <Folders {...mark} />, t('desktopNavigation.libProjects'), { on: spot === 'projects' || spot.startsWith('project:') })}
         </div>
         {tags.length ? <>

@@ -1,3 +1,4 @@
+import { captionGroupPrompt } from '@/lib/caption-group-prompt';
 import { deepseekEdit } from '@/lib/deepseek-edit';
 import { HISTORY_PAGE_SIZE, historyStart, earlierHistoryStart } from '@/lib/history-window';
 /**
@@ -97,7 +98,8 @@ import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
-import { namedTimelines, resolveNames, runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
+import { timelineTools } from './lib/timeline-tools';
+import { runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
 import { filmResult, summarizeBatch, type ReportRow } from './lib/batch-report';
 import { TimelineBatchReport } from './components/TimelineBatchReport';
 type BatchRow = { result?: string; elapsedMs?: number; timeline: string; target: Project; state: string; turnId: string; sourceFolder?: string; sourceFiles?: string[] };
@@ -109,6 +111,7 @@ const activeBatches = new Set<string>();
 const NO_ITEMS: TranscriptItem[] = [];
 const EMPTY_STORE: LocalTranscriptStore = { get: () => NO_ITEMS, subscribe: () => () => {} };
 interface ChatMessage {
+  fixedTarget?: boolean;
   id: string;
   sessionId: string;
   agent: LocalAgentId;
@@ -124,7 +127,7 @@ function editingLocation(document: Project, conversation: string) {
   return [document.conversationOwner?.name ?? document.name, conversation, document.timelineName].filter(Boolean).join(' / ');
 }
 
-type ChatTurn = Turn & { batchReport?: ReportRow[]; document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & { fixedTarget?: boolean; batchReport?: ReportRow[]; document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -945,6 +948,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ...makePlaceholder(id, 'video', instruction, { projectId: projectKey, sessionId }),
       ...(promptDisplay ? { promptDisplay } : {}),
       ...(attachments?.length ? { attachments } : {}),
+      ...(message?.fixedTarget ? { fixedTarget: true } : {}),
       localAgent, document: target ?? (origin && !shown ? (history.at(-1)?.turn as ChatTurn | undefined)?.document ?? project : project),
       ...(origin ? { origin } : {}),
     } as Turn;
@@ -961,7 +965,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const projectTitle = editingLocation(started.document ?? project, sessions.find(item => item.id === sessionId)?.title || title);
     const meta: LocalAgentTurnMeta = {
       turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
-      turnNo, startedAt: Date.now(), turn: started,
+      turnNo, startedAt: Date.now(), turn: started, fixedTarget: started.fixedTarget,
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
       ...(resumedWith ? { resumedWith } : {}),
       ...(handoff ? { handoff: true } : {}),
@@ -1041,7 +1045,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Active editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. Apply edits only to this timeline. This target remains fixed even if the user switches timelines. Save new media in its assets/ folder. ${agent === 'deepseek' ? deepseekEdit : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in this folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
+          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekEdit : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
           images,
           turn,
           options: prefs,
@@ -1164,7 +1168,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: target.path, turnId: id }), skillTexts, keptNote(target.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('') + captionGroupPrompt(message.skills)),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1250,7 +1254,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         const instruction = plan.message.instruction + source + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
         const scope = plan.rows.length > 1 ? '仅汇报本条时间线的剪辑结果，不评价其他时间线是否改动，整批结果由 CutFlow 统一汇总。' : '';
         try {
-          await sendMessage({ ...plan.message, instruction: instruction + scope, id: row.turnId }, plan.message.files, undefined, row.target);
+          await sendMessage({ ...plan.message, fixedTarget: true, instruction: instruction + scope, id: row.turnId }, plan.message.files, undefined, row.target);
         } finally {
           row.elapsedMs = (row.elapsedMs ?? 0) + Math.max(0, Date.now() - started);
         }
@@ -1304,9 +1308,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (preparingBatch.current) return;
     if (activeBatches.has(batchKey)) { setFollowUpError('当前批次正在执行，请等待完成后再发送。'); return; }
     let plan: TimelineBatch | null = null;
-    const named = namedTimelines(instruction);
-    const foldersRequested = !selected.length && named.length < 2 && wantsFolderBatch(instruction);
-    if (foldersRequested || selected.length || (named.length > 1 && !/合成一条|合并|拼接|对比|比较|不要剪|别剪/.test(instruction) && /剪辑|剪|包装|字幕|转写|音效/.test(instruction))) {
+    const foldersRequested = !selected.length && wantsFolderBatch(instruction);
+    if (foldersRequested || selected.length) {
       preparingBatch.current = true;
       try {
         const choices = await readChoices();
@@ -1314,7 +1317,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           const item = choices.find(c => c.id === id);
           if (!item) throw new Error('所选时间线已变更，请重新选择。');
           return item;
-        }) : resolveNames(named, choices);
+        }) : [];
         const groupByTimeline = new Map<string,{folder:string;files:string[]}>();
         if (foldersRequested) {
           const media = await app.projectFiles(project.id);
@@ -1806,7 +1809,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   <div className="text-xs text-[var(--text-muted)]">
                     <button type="button" disabled={!documentReady} onClick={() => picker ? setPicker(null) : void readChoices().then(setPicker).catch(e => setFollowUpError(String(e)))}>@时间线{selected.length ? ' · ' + selected.length : ''}</button>
                     {picker?.map(c => <label className="ml-2" key={c.id}><input type="checkbox" checked={selected.includes(c.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids,c.id] : ids.filter(id => id !== c.id))} /> {c.name}</label>)}
-                    {!selected.length && namedTimelines(followUp).length > 1 && <span className="ml-2">{namedTimelines(followUp).join(' → ')}</span>}
                     {batch?.rows.map(row => <div key={row.turnId}><button type="button" className="hover:underline" onClick={() => openTimeline(row.timeline)}>{row.target.timelineName}</button>{row.sourceFolder ? `（${row.sourceFolder.split('/').at(-1)}）` : ''} · {row.state === '执行中' && !activeBatches.has(batchKey) ? '待核对' : row.state}</div>)}
                     {batch?.rows.some(r => r.state !== '已完成') && !activeBatches.has(batchKey) && <button type="button" onClick={() => void runBatch(batch)}>继续未完成的时间线</button>}
                   </div>

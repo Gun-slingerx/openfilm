@@ -10,6 +10,7 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
+import { transferGroups } from '../../lib/caption-groups.mjs';
 import {
   CAPTION_LINE_PCT, cssRules, cueGroup, selectorList, cueEscape, cueLayout, cuePlain, regionBox, regionSettings, vttTime, withSettings, type Vtt, type VttCue,
 } from '../../lib/captions.mjs';
@@ -92,10 +93,10 @@ function room(cues: readonly VttCue[], i: number, skip: ReadonlySet<string> = ne
 }
 
 /** Neighbors a cue now at [start, end) reaches, cut short (the ones in `skip` move with it). */
-function cutAround(cues: VttCue[], moved: ReadonlySet<string>): VttCue[] {
-  const spans = cues.filter((c) => moved.has(c.id));
+function cutAround(cues: VttCue[], moved: ReadonlySet<string>, groups?: ReadonlyMap<string, unknown>): VttCue[] {
+  const spans = cues.filter((c) => moved.has(c.id) && !groups?.has(c.id));
   return cues.map((c) => {
-    if (moved.has(c.id)) return c;
+    if (moved.has(c.id) || groups?.has(c.id)) return c;
     let { start, end } = c;
     for (const m of spans) {
       if (end <= m.start || start >= m.end) continue;
@@ -157,9 +158,9 @@ export function moveCues(vtt: Vtt, ids: ReadonlySet<string>, by: number): Vtt {
  * Cues of one file apart again after an edit: one that stayed is cut short where one `moved` reaches it, as a move
  * cuts it; one that would be left shorter than MIN_CUE_S stays whole under it instead (two cues at once, nothing lost).
  */
-export function keepApart(cues: readonly VttCue[], moved: ReadonlySet<string>): VttCue[] {
+export function keepApart(cues: readonly VttCue[], moved: ReadonlySet<string>, groups?: ReadonlyMap<string, unknown>): VttCue[] {
   const list = [...cues];
-  return cutAround(list, moved).map((c, i) => (c.end - c.start < MIN_CUE_S - 1e-9 ? list[i]! : c)).sort(byStart);
+  return cutAround(list, moved, groups).map((c, i) => (c.end - c.start < MIN_CUE_S - 1e-9 ? list[i]! : c)).sort(byStart);
 }
 
 /** Where a cue split at `at` would be (inside it, MIN_CUE_S each side). */
@@ -207,7 +208,7 @@ export function mergeCues(vtt: Vtt, a: string, b: string): Vtt {
 export function removeCues(vtt: Vtt, ids: ReadonlySet<string>): Vtt {
   let out: Vtt = { ...vtt, cues: vtt.cues.filter((c) => !ids.has(c.id)) };
   for (const id of ids) out = setCueRule(out, `::cue(#${id})`, null);
-  return updateCueSheets(out, ids, new Map());
+  return transferGroups(updateCueSheets(out, ids, new Map()), ids, new Map());
 }
 
 /**

@@ -16,7 +16,7 @@ import {
 } from 'openfilm/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
+import { readGroups, addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@openfilm/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@openfilm/film/page';
 import { openDocument, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -79,6 +79,8 @@ import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, ty
 import { filmChat } from '../lib/film-chat';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
+import type { Group } from '../lib/caption-group-edit';
+import { useGroupEditor } from './CaptionGroupEditor';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '../lib/caption-tracks';
@@ -939,6 +941,24 @@ export function ProjectView({ projectId, onProject }: {
     }
   }, [setSelectedKeys]);
   const cuePick = useCaptionSelection();
+  const groupSrc = cuePick?.src ?? '';
+  const groupRow = timelineTracks.find(tr => tr.captions?.src === groupSrc);
+  const [templateLibrary, setTemplateLibrary] = React.useState(false);
+  const [captionTrial, setCaptionTrial] = React.useState<{src: string; group: Group} | null>(null);
+  const showTrial = React.useCallback((group: Group | null) => {
+    setCaptionTrial(group ? {src: groupSrc, group} : null);
+  }, [groupSrc]);
+  const playTrial = React.useCallback((start: number, end: number) => {
+    // Hold on the completed lettering, before the exit animation hides the cue.
+    playRange({startMs: start * 1000, endMs: end * 1000 - Math.min(260, (end - start) * 200)});
+  }, [playRange]);
+  const openTemplateLibrary = React.useCallback(() => { pause(); setTemplateLibrary(true); }, [pause]);
+  React.useEffect(() => {
+    if (inspectorContent !== 'captions') setTemplateLibrary(false);
+  }, [inspectorContent]);
+  const groupEditor = useGroupEditor({projectId,src:groupSrc,id:cuePick?.ids.size === 1 ? [...cuePick.ids][0]! : '',
+    vtt:groupRow ? cuesOf(groupSrc) : null, locked:!!groupRow?.locked, seek, error:msg=>toast.show(msg)});
+
   React.useEffect(() => {
     if (fromTimeline.current) { fromTimeline.current = false; return; }
     const cues = cuePick ? [...cuePick.ids].map((id) => cueClipId(cuePick.src, id)) : [];
@@ -1539,10 +1559,14 @@ export function ProjectView({ projectId, onProject }: {
       const clip = b.clipId ? clips.get(b.clipId) : undefined;
       return clip ? [[clip.id, structuredClone(clip)] as const] : [];
     }));
+    const groupsByTrack = new Map<string, ReturnType<typeof readGroups>>();
     copiedCues.current = new Map(blocks.flatMap((b) => {
       const vtt = b.cue ? captionTrackNow(projectId, b.cue.src) : null;
       const cue = vtt?.cues.find((c) => c.id === b.cue!.id);
-      return vtt && cue ? [[b.clipId!, keepCue(vtt, cue)] as const] : [];
+      if (!vtt || !cue || !b.cue) return [];
+      const groups = groupsByTrack.get(b.cue.src) ?? readGroups(vtt);
+      groupsByTrack.set(b.cue.src, groups);
+      return [[b.clipId!, keepCue(vtt, cue, groups)] as const];
     }));
     setClipboard(clipboardItemsOf(blocks, timelineTracks));
     keepLayerBoard(null);
@@ -3728,12 +3752,18 @@ export function ProjectView({ projectId, onProject }: {
   ];
   const timelineMenuExtra = React.useCallback((blocks: readonly TimelineBlock[], clicked?: TimelineBlock) => {
     if (!blocks.length) return [];
+    const target = blocks.length===1 ? blocks[0]?.cue : null;
+    if (target) return [{id:'caption-library',label:'组合模板库',icon:<LibraryBig size={14}/>,
+      onSelect:()=>{setCaptionSelection({src:target.src, ids:new Set([target.id])});showCaptionLook();openTemplateLibrary();}},
+      {id:'caption-group',label:'组合字幕…',icon:<FolderOpen size={14}/>,
+      disabled:tracksRef.current.some(tr=>tr.captions?.src===target.src && tr.locked),
+      onSelect:()=>{setCaptionSelection({src:target.src, ids:new Set([target.id])});showCaptionLook();}}];
     const lead = referEntry(() => blocks.map(refOfBlock));
     if (clicked && compoundFolder(clicked.src)) {
       lead.push({ id: 'enter-compound', label: t('plugin.cut.timeline.menuEnterCompound'), icon: <FolderOpen size={14} />, onSelect: () => enterCompound(clicked) });
     }
     return menuGroups(lead, menuGroups(menuGroups(saveEntry(blocks), tools.menuExtra(blocks)), attrsEntries(blocks)));
-  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound, showCaptionLook, openTemplateLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
   const trackMenuExtra = React.useCallback((track: TimelineTrack) => {
     const docIndex = track.docIndex;
     const refer = docIndex == null || !refChat.refer ? [] : referEntry(() => { const ref = trackRef(tracksRef.current, docIndex); return ref ? [ref] : []; }, false);
@@ -5264,7 +5294,7 @@ export function ProjectView({ projectId, onProject }: {
                           width: `${(frameBox.inner.w / frameBox.w) * 100}%`,
                           height: `${(frameBox.inner.h / frameBox.h) * 100}%`,
                         }}>
-                          <Preview ref={preview} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
+                          <Preview ref={preview} captionTrial={captionTrial} folder={folder} stage={shownStage} time={() => player.current.time()} fps={exactRate(projectFps)}
                             onInfo={onInfo} onKey={previewKey} onError={setPreviewError} onPlayed={onPlayed} onUndecoded={onUndecoded} waiting={agentWorking}
                             filmUnavailable={filmProblem !== null} managed revision={previewRevision} onRevisionNeeded={film.refresh}
                             onSpans={onSpans}
@@ -5305,7 +5335,7 @@ export function ProjectView({ projectId, onProject }: {
                                 arrowsMove={viewerFocus}
                               />
                             ) : null}
-                            {!fullscreen ? <CaptionStage previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} onPick={showCaptionLook} onPause={pause} /> : null}
+                            {!fullscreen && !captionTrial ? <CaptionStage editor={groupEditor} previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} onPick={showCaptionLook} onPause={pause} /> : null}
                             {ungraded ? (
                               <button type="button" onClick={() => setUngraded(false)}
                                 className="absolute left-2 top-2 z-20 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition hover:bg-black/80">
@@ -5397,7 +5427,10 @@ export function ProjectView({ projectId, onProject }: {
                   ) : inspectorContent === 'make-captions' ? (
                     <CaptionsMaker actions={libraryCaptions} width={inspectorShownWidth} onClose={closeInspector} />
                   ) : inspectorContent === 'captions' ? (
-                    <CaptionInspector projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
+                    <CaptionInspector editor={groupEditor} library={templateLibrary} setLibrary={setTemplateLibrary}
+                      trial={{show: showTrial, play: playTrial, pause, playing}} sound={(file,ms)=>void importAndPlace([file],items=>
+                      assetRunInsert(items,tracksRef.current,soundLaneHit(tracksRef.current,ms,assetRunMs(items)),ms)
+                    ).then(why=>{if(why)toast.show(why)})} projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
                       infoOf={captionInfoOf} onCut={cutRanges} onAdd={addCaption} />
                   ) : (
                     <AddedTabs.Provider value={addedTabs}>
@@ -5514,7 +5547,7 @@ export function ProjectView({ projectId, onProject }: {
                     onRelink={(block, path) => void relinkBlock(block, path)}
                     onViewChange={setThumbView}
                     tracks={editTracks}
-                    clipLanes={clipLanes}
+                    clipLanes={groupEditor?.lanes ?? clipLanes}
                     totalMs={totalMs}
                     timeMs={timeMs}
                     clock={playing ? clock : null}

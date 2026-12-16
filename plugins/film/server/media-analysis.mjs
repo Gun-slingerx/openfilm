@@ -164,7 +164,7 @@ async function scanSource(file, info, cues, folder, key) {
   };
 }
 
-async function transcript(src, assets, mtime) {
+export async function transcript(src, assets, mtime) {
   const name = basename(src, extname(src)) + '.vtt';
   for (const candidate of [dirname(src) + '/' + name, 'assets/transcripts/' + name]) {
     const path = assets.path(candidate);

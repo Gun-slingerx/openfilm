@@ -9,6 +9,12 @@ const USAGE = `openfilm — a film is a function of time: given t, it draws that
 
 ${[
   ...(IN_APP ? [] : ['  openfilm open    [folder | url]      start or open a project; Studio shows it to the person']),
+  ...(process.env.CUTFLOW_TIMELINE_SESSION ? [
+    '  openfilm list-timelines              timelines in this conversation',
+    '  openfilm inspect-timeline --id ID    read a timeline without selecting it',
+    '  openfilm bind-timeline --id ID       get a binding for this turn',
+    '  openfilm --binding HANDLE COMMAND    run a film command or verify-timeline on the bound timeline',
+  ] : []),
   '{actions}',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
   '  openfilm publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in CutFlow',
@@ -103,9 +109,18 @@ if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[
    render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
    word after its name its own */
 const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
-const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
-  ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
-  : null;
+let ofPlugin = null;
+if (RAW[0] === '--binding' || (RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0]))) {
+  const { routeTimeline } = await import('../src/timeline-tools.mjs');
+  try {
+    ofPlugin = await routeTimeline(RAW, async () =>
+      await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ??
+      await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN));
+  } catch (error) {
+    console.error(error.message);
+    ofPlugin = 1;
+  }
+}
 /* the help with the actions there are now that have a word of their own (src/action-cli.mjs actionUsage) */
 const usageNow = async () => USAGE.replace('{actions}', (await (await import('../src/action-cli.mjs')).actionUsage('openfilm').catch(() => [])).join('\n'));
 if (ofPlugin != null) {

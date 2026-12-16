@@ -124,3 +124,56 @@ test('the revision read by the agent is invalid after a manual edit', async (t) 
   assert.match((await apply({ plan })).lines.join(' '), /Stale/);
   assert.equal(await readFile(file('film.html'), 'utf8'), changed);
 });
+
+test('one plan mixes groups and plain cues, then patches only one group by stable id', async (t) => {
+  const { file, root, apply, plan } = await fixture(t);
+  const elements = [{ role: 'number', text: '12', at: 0 }, { role: 'unit', text: '吨', at: 0.5 }];
+  const spec = { preset: 'number_emphasis', elements };
+  const row = { index: 0, cues: [[0, 1, '12吨'], [1, 2, '<c.hot>普通</c>']], groups: [{ cueIndex: 0, ...spec }] };
+  const send = async (edit) => {
+    const base = await baseFor(root, await readProjectFilm(root));
+    return apply({ plan: { ...plan, base, tracks: [edit], checks: [0.6] } });
+  };
+  const body = async () => readFile(file((await readProjectFilm(root)).value.tracks[0].captions.src), 'utf8');
+  assert.notEqual((await send(row)).ok, false);
+  const first = await body();
+  assert.match(first, /NOTE cutflow-group-v1/);
+  assert.equal((await send({ index: 0, patchCues: [[0, 0, 0.3, '12吨']] })).ok, false);
+  assert.equal(await body(), first);
+  assert.notEqual((await send({ role: 'speech', patchGroups: [{ id: 'c1', ...spec, gap: 15 }] })).ok, false);
+  assert.equal(await body(), first.replace('"gap":6', '"gap":15'));
+  assert.notEqual((await send({ index: 0, cues: row.cues })).ok, false);
+  assert.doesNotMatch(await body(), /cutflow-group/);
+});
+
+test('speech autoGroups protects existing groups, is idempotent and leaves media untouched', async (t) => {
+  const { root, file, film, plan, apply } = await fixture(t);
+  const autoGroups = { profile: 'zhugo-nongji-koubo' };
+  plan.tracks = [{ role: 'speech', cues: [[0, 2, '新款的2204-6W']], autoGroups }];
+  const result = await apply({ plan });
+  assert.match(result.lines.join('\n'), /"preset":"model_number"/);
+  const current = await readProjectFilm(root);
+  assert.deepEqual(current.value.tracks.slice(1), film.value.tracks.slice(1));
+  const base = await baseFor(root, current);
+  assert.equal((await apply({ plan: { ...plan, base } })).ok, false);
+  const files = await readdir(file('captions'));
+  const again = await apply({ plan: { base, tracks: [{ index: 0, autoGroups }] } });
+  assert.match(again.lines.join('\n'), /Unchanged/);
+  assert.deepEqual(await readdir(file('captions')), files);
+  assert.equal((await readProjectFilm(root)).rev, current.rev);
+});
+
+test('fast plan accepts an AI semantic choice and rejects altered words before commit', async (t) => {
+  const { apply, root, film } = await fixture(t);
+  const report = await apply({ analyzeOnly: true });
+  const { base, analysis } = JSON.parse(report.lines[1]);
+  const pick = { cueIndex: 0, preset: 'comparison', parts: ['手动', '液压'], side: 'left' };
+  const plan = {
+    base, analysis,
+    tracks: [{ role: 'speech', cues: [[0, 2, '机械液压']], autoGroups: { profile: 'speech', picks: [pick] } }],
+  };
+  assert.match((await apply({ plan })).lines.join('\n'), /original text/);
+  assert.equal((await readProjectFilm(root)).rev, film.rev);
+  pick.parts[0] = '机械';
+  assert.match((await apply({ plan })).lines.join('\n'), /"preset":"comparison","timing":"sentence"/);
+});

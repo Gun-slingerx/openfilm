@@ -1,0 +1,389 @@
+.ctl {
+  --ink: var(--text, #222);
+  --edge: var(--border, #dedede);
+  --tone: var(--accent, #00777a);
+  color: var(--ink);
+  background: var(--bg-panel, #fafafa);
+  width: min(1130px, 96vw);
+  height: min(780px, 94vh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: 0 20px 80px #0004;
+  font-size: 13px;
+  overflow: hidden;
+}
+.ctl::backdrop {
+  background: #10161c80;
+}
+.ctl button {
+  cursor: pointer;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ctl button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ctl header,
+.ctl-tools,
+.ctl-tags,
+.ctl-title,
+.ctl-controls,
+.ctl-tools label,
+.ctl-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ctl header {
+  height: 60px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.ctl strong {
+  font-size: 16px;
+}
+.ctl header button,
+.ctl-tools label,
+.ctl-title span,
+.ctl-controls span {
+  margin-left: auto;
+}
+.ctl header span,
+.ctl-title span,
+.ctl-controls span,
+.ctl aside p,
+.ctl [role='status'] {
+  font-size: 12px;
+  opacity: 0.72;
+}
+.ctl-main {
+  height: calc(100% - 60px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(275px, 31%, 370px);
+}
+.ctl section,
+.ctl aside {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
+  gap: 14px;
+}
+.ctl section {
+  padding-bottom: 0;
+}
+.ctl aside {
+  border-left: 1px solid var(--edge);
+  overflow: auto;
+}
+.ctl-tools,
+.ctl-tags {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ctl-tools button,
+.ctl-tags button,
+.ctl-tools label,
+.ctl-controls button,
+.ctl header button {
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.ctl-tools label,
+.ctl textarea {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.ctl input {
+  width: 165px;
+  background: none;
+  outline: none;
+}
+.ctl-tools label:focus-within {
+  border-color: var(--tone);
+}
+.ctl-tools button {
+  font-weight: 600;
+}
+.ctl-tags button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.ctl button:hover,
+.ctl-tools button[aria-pressed='true'],
+.ctl-tags button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tone) 11%, transparent);
+  color: var(--tone);
+}
+.ctl-grid {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr));
+  align-content: start;
+  gap: 14px;
+  padding: 3px 5px 18px 3px;
+}
+.ctl-card {
+  position: relative;
+  min-width: 0;
+}
+.ctl .ctl-tile {
+  width: 100%;
+  display: block;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+}
+.ctl-tile[aria-pressed='true'] {
+  outline: 2px solid var(--tone);
+  outline-offset: 1px;
+}
+.ctl-art,
+.ctl-frame {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 15% 0%, #504431, transparent 70%), #181919;
+}
+.ctl-art {
+  aspect-ratio: 1.65;
+}
+.ctl-card[data-skin='1'] .ctl-art {
+  background: linear-gradient(140deg, #23465b, #111a2b);
+}
+.ctl-card[data-skin='2'] .ctl-art {
+  background: linear-gradient(135deg, #45292b, #191621);
+}
+.ctl-art small {
+  position: absolute;
+  bottom: 5px;
+  left: 8px;
+  color: white;
+}
+.ctl-name {
+  justify-content: space-between;
+  padding: 9px 12px;
+  font-weight: 500;
+}
+.ctl-name svg,
+.ctl .ctl-star[aria-pressed='true'] {
+  color: var(--tone);
+}
+.ctl .ctl-star {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.ctl-name svg {
+  margin-right: 25px;
+}
+.ctl-drawing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ctl-stage {
+  flex: 1;
+  min-height: 180px;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  background: #101215;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ctl-frame {
+  pointer-events: none;
+  background: linear-gradient(160deg, #384451, #141b21);
+}
+.ctl-frame .ctl-drawing:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: #6ad5d4;
+  transform: scaleX(var(--progress));
+  transform-origin: left;
+}
+.ctl-parts textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  resize: none;
+  background: transparent;
+  color: inherit;
+}
+.ctl .ctl-primary,
+.ctl .ctl-primary:hover {
+  background: var(--tone);
+  color: white;
+  padding: 10px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.ctl-empty {
+  grid-column: 1/-1;
+  text-align: center;
+  padding: 60px 0;
+}
+.ctl .ctl-empty button {
+  display: block;
+  margin: 10px auto;
+  color: var(--tone);
+}
+
+.ctl-tile * {
+  pointer-events: none !important;
+}
+
+/* Inspector: cards and controls share its height. Only the film player shows the trial. */
+.ctl.ctl-inline {
+  width: auto;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 12px;
+  container-type: inline-size;
+}
+.ctl-inline .ctl-main {
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(190px, 1fr) auto;
+  overflow-y: auto;
+}
+.ctl-inline section {
+  gap: 10px;
+  padding: 12px 2px 0;
+}
+.ctl-inline .ctl-tools label {
+  flex: 1 1 140px;
+  min-width: 0;
+  background: var(--bg-field);
+  border-color: transparent;
+}
+.ctl-inline input {
+  flex: 1;
+  min-width: 0;
+}
+.ctl-inline .ctl-tags {
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+.ctl-inline .ctl-tags button {
+  flex: none;
+  color: var(--text-muted);
+  background-color: var(--bg-field);
+  font-size: 11.5px;
+}
+.ctl-inline .ctl-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.ctl-inline .ctl-art {
+  aspect-ratio: 1.85;
+}
+.ctl-inline .ctl-tile {
+  border-radius: 8px;
+}
+.ctl-inline .ctl-name {
+  padding: 8px 9px;
+  gap: 2px;
+  line-height: 18px;
+}
+.ctl-inline .ctl-name svg {
+  margin-right: 23px;
+}
+.ctl-inline .ctl-star {
+  bottom: 4px;
+  right: 4px;
+}
+.ctl-inline aside,
+.ctl-inline .ctl-hint {
+  padding: 12px 2px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+  gap: 8px;
+}
+.ctl-inline .ctl-hint {
+  color: var(--text-muted);
+  text-align: center;
+}
+.ctl-inline strong {
+  font-size: 13px;
+}
+.ctl-inline .ctl-controls {
+  gap: 4px;
+}
+.ctl-inline .ctl-controls button {
+  background: var(--bg-field);
+}
+.ctl-inline textarea {
+  background: var(--bg-field);
+  border-color: transparent;
+}
+.ctl-actions {
+  display: flex;
+  gap: 8px;
+}
+.ctl-actions button {
+  border-radius: 8px;
+  background: var(--bg-field);
+  padding: 8px 14px;
+}
+.ctl-actions .ctl-primary {
+  flex: 1;
+}
+@container (max-width: 310px) {
+  .ctl-inline .ctl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ctl-inline .ctl-name {
+    font-size: 11px;
+  }
+  .ctl-inline .ctl-name svg {
+    display: none;
+  }
+  .ctl-inline .ctl-tools label {
+    flex-basis: 100%;
+  }
+}
+
+.ctl-category {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+}
+.ctl-category select {
+  background: var(--bg-field);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--text);
+}
+@container (max-width: 680px) {
+  .ctl-inline .ctl-tags {
+    display: none;
+  }
+  .ctl-inline .ctl-category {
+    display: flex;
+  }
+}

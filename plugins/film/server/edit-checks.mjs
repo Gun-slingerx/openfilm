@@ -16,7 +16,7 @@ export function resolveTracks(plan, rows) {
       );
       if (indices.length > 1 || (!indices.length && role === 'main'))
         throw Error(role + ' needs explicit track index. Candidates: ' + indices.join(','));
-      if (role === 'speech' && !edit.cues && !edit.patchCues) throw Error('speech requires cues');
+      if (role === 'speech' && !edit.cues && !edit.patchCues && !edit.patchGroups && !edit.autoGroups) throw Error('speech requires cues');
       return { ...rest, index: indices[0] };
     }),
   };

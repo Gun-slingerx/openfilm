@@ -8,15 +8,17 @@ import { outerProject } from 'openfilm/kernel/project-folder';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { readVtt, writeVtt } from 'openfilm/kernel/webvtt';
 import { kindOf, readFilm, srcHref } from '../lib/film-doc.mjs';
+import { groupPresets, readGroups, writeGroups } from '../lib/caption-groups.mjs';
 import { SPEECH_NOTE, CLIPS_NOTE } from '../lib/captions.mjs';
 import { EMPTY_FILM, changeProjectFilm, readProjectFilm, revOf } from './film.mjs';
 
+import { autoGroups, sourceWords } from './auto-caption-groups.mjs';
 import { analyze, guardPlan } from './media-analysis.mjs';
 import { resolveTracks, captionChecks, syncChecks } from './edit-checks.mjs';
 
 const run = promisify(execFile);
 const round = (t) => Math.round(t * 1000) / 1000;
-const planFields = `Use only the rows you need. index = original zero-based track to replace, omit to add (captions on top, others below). keep concatenates original source seconds from the indexed track, starting at its first at. Or provide complete native clips with at/time:[in,out]. Cues [start,end,text,optional settings] and sounds use FINISHED seconds. Existing VTT styles/regions inherited unless supplied. checks = up to 6 risky finished seconds. Recheck only with --review '[3]'.`;
+const planFields = `Use only the rows you need. index = original zero-based track to replace, omit to add (captions on top, others below). keep concatenates original source seconds from the indexed track, starting at its first at. Or provide complete native clips with at/time:[in,out]. Cues [start,end,text,optional settings] and sounds use FINISHED seconds. Existing VTT styles/regions inherited unless supplied. checks = up to 6 risky finished seconds. For speech first rank distinct benefits and tradeoffs across the full timeline. Use a focus pick {"cueIndex":7,"focus":"真皮座椅","preset":"title_subtitle"} for key terms within a sentence. focus is an exact unique substring without filler, no parts needed. Optional preset tag for short inline emphasis, title_subtitle for two tiers, stack for three. For two contrasting values in different cues pick both with focus and add "compareWith":7 to the later pick (earlier focus index, within 12 seconds); show both only when the second arrives. No cue merge. Two-line cues supported with focus on one line. Skip cues shorter than 0.65s. For exact models, single-cue contrasts or steps use preset and parts as below. For spoken highlights add autoGroups:{"profile":"speech","picks":[{"cueIndex":2,"preset":"model_number","parts":["新款的","2204","-6W"],"side":"left"}],"skip":[4]} to a cues row or alone on an existing caption index. Use profile "zhugo-nongji-koubo" only with that active skill. Zero-based indexes. Select by meaning: model_number for label + digits + optional suffix, number_emphasis for value + unit, comparison for alternatives, qa for question/answer, stack for parallel facts, staircase for ordered steps, tag for warning, title_subtitle for heading/explanation. Preserve exact text including punctuation. Optional side left/right/center and y 8–92 (% height) per pick. For limited scope set picksOnly:true on autoGroups and pick only requested cues. Plain cues may be auto-matched unless skipped. Preserve inline finished word times; otherwise use sentence motion. For manual staged emphasis keep ONE complete cue, add groups:[{cueIndex:0,preset:"model_number",elements:[{role:"label",text:"新款的",at:0},{role:"number",text:"2204",at:0.6},{role:"suffix",text:"-6W",at:1}]}] on its cues row. Elements concatenate to exact plain cue text, at = finished seconds inside cue. groupPresets: ${groupPresets}. Existing caption track: patchGroups with same shape by id or cueIndex, optionally with patchCues, or {id:"c1",remove:true}. Recheck only with --review '[3]'.`;
 const instructions = `openfilm edit-plan --plan - (stdin JSON), once per timeline:
 {"base":"revision","tracks":[{"index":0,"keep":[["clipId",1,4],["clipId",5,8]]},{"index":1,"cues":[[0,1.5,"<c.hot>标题</c>","region:r"]],"styles":["::cue(.hot){color:yellow}"],"regions":["id:r"]},{"clips":[{"src":"assets/pop.wav","at":1,"volume":0.3}]}],"checks":[3]}
 ${planFields}`;
@@ -153,14 +155,21 @@ function sequence(row, keep) {
 
 async function compile(film, plan, assets, errors) {
   const value = structuredClone(film.value);
+  const automatic = [], summaries = [];
   const pending = new Map(),
     used = new Set(),
     top = [];
   if (!Array.isArray(plan.tracks) || !plan.tracks.length) throw Error('Expected nonempty tracks');
   for (const [i, edit] of plan.tracks.entries()) {
     try {
-      const { index, keep, clips, cues, styles, regions, patchCues } = edit;
-      if (Object.keys(edit).some((k) => !['index', 'keep', 'clips', 'cues', 'styles', 'regions', 'patchCues'].includes(k)))
+      const { index, keep, clips, cues, styles, regions, groups, patchGroups } = edit;
+      const autoOnly = edit.autoGroups !== undefined && cues === undefined;
+      if (autoOnly && (Object.keys(edit).some(k => !['index','autoGroups'].includes(k)) || !film.value.tracks[index]?.captions))
+        throw Error('Use autoGroups with full cues or alone on an existing caption track');
+      const { patchCues = patchGroups !== undefined || autoOnly ? [] : undefined } = edit;
+      if ((groups !== undefined && !Array.isArray(groups)) || (groups !== undefined && !cues) || (patchGroups !== undefined && (!Array.isArray(patchGroups) || !patchGroups.length)))
+        throw Error('Use groups with cues or nonempty patchGroups on an existing caption track');
+      if (Object.keys(edit).some((k) => !['index', 'keep', 'clips', 'cues', 'styles', 'regions', 'patchCues', 'groups', 'patchGroups', 'autoGroups'].includes(k)))
         throw Error('Unexpected track field');
       const before = index === undefined ? { clips: [] } : film.value.tracks[index];
       if (!before || before.locked || (index !== undefined && (!Number.isInteger(index) || used.has(index))))
@@ -168,15 +177,18 @@ async function compile(film, plan, assets, errors) {
       if (index !== undefined) used.add(index);
       if (
         [keep, clips, cues, patchCues].filter((v) => v !== undefined).length !== 1 ||
-        !(Array.isArray(keep ?? clips ?? cues ?? patchCues) && (keep ?? clips ?? cues ?? patchCues).length)
+        !(Array.isArray(keep ?? clips ?? cues ?? patchCues) && ((keep ?? clips ?? cues ?? patchCues).length || patchGroups || autoOnly))
       )
         throw Error('Choose one nonempty keep, clips or cues list');
       const row = { ...before };
       if (cues || patchCues) {
+        if (patchGroups && !before.captions) throw Error('patchGroups needs existing captions');
         if (before.clips.length) throw Error('Cannot replace a media track with captions');
         const vtt = readVtt(before.captions ? await readFile(assets.path(before.captions.src), 'utf8') : '');
+        if (cues && edit.autoGroups !== undefined && readGroups(vtt).size)
+          throw Error('Existing caption groups protected. Use autoGroups alone on this track.');
         const defaults = vtt.cues[0]?.settings ?? '';
-        vtt.notes = vtt.notes.filter((note) => !note.startsWith(SPEECH_NOTE) && !note.startsWith(CLIPS_NOTE));
+        if (cues || patchCues.length) vtt.notes = vtt.notes.filter((note) => !note.startsWith(SPEECH_NOTE) && !note.startsWith(CLIPS_NOTE));
         const changed = new Set();
         const updates = (cues ?? patchCues).map((entry, i) => {
           const n = patchCues ? entry[0] : i;
@@ -199,6 +211,7 @@ async function compile(film, plan, assets, errors) {
             vtt.cues[n] = updates[i];
           });
         else vtt.cues = updates;
+        if (!autoOnly) writeGroups(vtt, groups ?? patchGroups ?? [], !!cues);
         vtt.styles = styles ?? vtt.styles;
         vtt.regions = regions ?? vtt.regions;
         for (const blocks of [vtt.styles, vtt.regions]) {
@@ -209,6 +222,7 @@ async function compile(film, plan, assets, errors) {
         const src = 'captions/plan-' + randomUUID() + '.vtt';
         row.captions = { ...before.captions, src };
         pending.set(src, vtt);
+        if (edit.autoGroups !== undefined) automatic.push({ row, src, vtt, options: edit.autoGroups, autoOnly, before });
       } else {
         if (before.captions) throw Error('Cannot replace captions with media');
         if (styles || regions) throw Error('Only cues accept styles or regions');
@@ -222,9 +236,20 @@ async function compile(film, plan, assets, errors) {
     }
   }
   value.tracks.unshift(...top);
+  if (automatic.length && !errors.length) {
+    const lookup = await sourceWords(value, assets);
+    for (const { row, src, vtt, options, autoOnly, before } of automatic) {
+      const selected = autoGroups(vtt, options, lookup);
+      if (!selected.length && autoOnly) {
+        row.captions = before.captions;
+        pending.delete(src);
+      }
+      summaries.push({ track: value.tracks.indexOf(row), groups: selected });
+    }
+  }
   const { problems } = readFilm(value);
   errors.push(...problems);
-  return { value, pending };
+  return { value, pending, summaries };
 }
 
 export function windows(points, duration) {
@@ -389,7 +414,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
       plan = resolveTracks(plan, film.value.tracks);
       if (fast) guardPlan(film, plan, await analyze(root, film, assets, plan.base));
     }
-    const { value, pending } = plan ? await compile(film, plan, assets, errors) : { value: film.value, pending: new Map() };
+    const { value, pending, summaries = [] } = plan ? await compile(film, plan, assets, errors) : { value: film.value, pending: new Map() };
     if (errors.length) return { ok: false, lines: ['Not applied', ...errors] };
     if (fast && plan) syncChecks(film.value, value, errors);
     const report = await inspectPlan(value, pending, assets, review ?? plan?.checks ?? [], errors, fast);
@@ -400,8 +425,10 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
         const now = await stat(assets.path(src));
         if (info.stamp[0] !== now.size || info.stamp[1] !== now.mtimeMs) throw Error('Media changed. Refresh analyze-media.');
       }
-    const rev = plan ? (await commit(root, film.rev, value, pending)).rev : film.rev;
-    lines.push((plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
+    const unchanged = plan && !pending.size && summaries.length === plan.tracks.length;
+    const rev = plan && !unchanged ? (await commit(root, film.rev, value, pending)).rev : film.rev;
+    lines.push((unchanged ? 'Unchanged ' : plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
+    if (summaries.length) lines.push('Caption groups: ' + JSON.stringify(summaries));
     if (fast && plan) {
       try {
         const current = await readProjectFilm(root);

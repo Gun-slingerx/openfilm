@@ -10,6 +10,8 @@
  * `captions`) when the moment shown or a caption file changes. Only the cues have a hit box, so the rest of the
  * picture is FilmStageSelect's as before. Mount it in the Preview, over the picture, in stage px scaled to its box.
  */
+import type { GroupEditor } from './CaptionGroupEditor';
+import { groupOf,replaceGroup,clamp } from '../lib/caption-group-edit';
 import * as React from 'react';
 import {
   cueRule, DRAG_THRESHOLD_PX, lookDecls, placeCues, resizeCues, setCueRule, sizeOf, type CueBox, type PreviewHandle,
@@ -21,7 +23,7 @@ import {
 import { FRAME_COLOR, StageTransformFrame } from './StageTransformFrame';
 
 type Rect = { x: number; y: number; w: number; h: number };
-type ShownCue = { track: number; src: string; id: string; locked: boolean; box: Rect; text: Rect };
+type ShownCue = { groupScale?:number;parts?:(Rect|null)[]; track: number; src: string; id: string; locked: boolean; box: Rect; text: Rect };
 /** What a press on a picked cue's frame does. */
 type Gesture = 'move' | 'scale' | 'stretch-e' | 'stretch-w';
 /** The cues in hand, as shown while dragged: moved by (dx, dy) stage px, scaled by `k`, a width `w` (stage px). */
@@ -32,7 +34,8 @@ const SNAP_PX = 6;
 /** The words' size a corner can make (cqmin). */
 const SIZE_MIN = 1, SIZE_MAX = 30;
 
-export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onPause }: {
+export function CaptionStage({ editor, previewRef, projectId, stage, timeMs, onPick, onPause }: {
+  editor?: GroupEditor;
   previewRef: React.RefObject<PreviewHandle | null>;
   projectId: string;
   stage: { w: number; h: number };
@@ -99,6 +102,10 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
     return () => window.removeEventListener('pointerdown', down, true);
   }, []);
 
+  const activePart = React.useCallback((cue:ShownCue) => {
+    const i=editor?.index??-1;
+    return cue.src===sel?.src && sel.ids.has(cue.id) && cue.parts?.[i] ? i : -1;
+  },[editor?.index,sel]);
   const press = React.useCallback((e: React.PointerEvent, cue: ShownCue, gesture: Gesture) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -113,7 +120,12 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
     const frame = box.current?.getBoundingClientRect();
     if (cue.locked || !frame || !ids.has(cue.id)) return;
 
-    const all = captionApplyAllNow();
+    const part=activePart(cue);
+    const startVtt=captionTrackNow(projectId,cue.src);
+    const c=startVtt?.cues.find(c=>c.id===cue.id);
+    const group=startVtt && c ? groupOf(startVtt,c) : undefined;
+    if (group) ids=new Set([cue.id]);
+    const all = !group && captionApplyAllNow();
     const moving = cues.filter((c) => c.src === cue.src && (all || ids.has(c.id)));
     const from = { x: e.clientX, y: e.clientY };
     let change: Held = { src: cue.src, ids: all ? null : ids, dx: 0, dy: 0, k: 1, w: null };
@@ -121,9 +133,10 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
     const show = () => {
       raf = 0;
       setHeld(change);
-      void previewRef.current?.stage?.('captionShift', { track: cue.track, ids: all ? null : [...ids], dx: change.dx, dy: change.dy, k: change.k });
+      void previewRef.current?.stage?.('captionShift', { track: cue.track, part, ids: all ? null : [...ids], dx: change.dx, dy: change.dy, k: change.k });
     };
-    const mid = { x: cue.text.x + cue.text.w / 2, y: cue.text.y + cue.text.h / 2 };
+    const target=cue.parts?.[part]??cue.text;
+    const mid = { x: target.x + target.w / 2, y: target.y + target.h / 2 };
     const move = (ev: PointerEvent) => {
       if (!dragging.current && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_THRESHOLD_PX) return;
       dragging.current = true;
@@ -151,7 +164,17 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
       }
       if (!raf) raf = requestAnimationFrame(show);
     };
+    const cancel = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (raf) cancelAnimationFrame(raf);
+      dragging.current = false;
+      setHeld(null);
+      setGuide(false);
+      void previewRef.current?.stage?.('captionShift', { track: cue.track, part, ids: null, dx: 0, dy: 0, k: 1 });
+    };
     const up = () => {
+      window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       if (raf) cancelAnimationFrame(raf);
@@ -164,19 +187,39 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
       setHeld(change);
       const done = () => {
         dragging.current = false;
-        void previewRef.current?.stage?.('captionShift', { track: cue.track, ids: null, dx: 0, dy: 0, k: 1 });
+        void previewRef.current?.stage?.('captionShift', { track: cue.track, part, ids: null, dx: 0, dy: 0, k: 1 });
         setAgain((n) => n + 1);
       };
       if (!vtt) { setHeld(null); done(); return; }
+      if (group && c) {
+        if (startVtt !== vtt) { setHeld(null); done(); return; }
+        const unit=cue.groupScale||stage.w/1080;
+        const k=change.k;
+        const elements=group.elements.map((el,j)=>{
+          if ((part >= 0 && j !== part) || (part < 0 && k === 1)) return el;
+          return {...el,size:clamp(Math.round(el.size*k),24,180),
+            dx:clamp(Math.round((el.dx??0)+(part>=0?change.dx/unit:0)),-360,360),
+            dy:clamp(Math.round((el.dy??0)+(part>=0?change.dy/unit:0)),-360,360)};
+        });
+        const anchor = group.align === 'left' ? -0.5 : group.align === 'right' ? 0.5 : 0;
+        const placed=part>=0?group:{...group,
+          x:clamp((mid.x+change.dx+anchor*target.w*k)*100/stage.w,8,92),
+          y:clamp((mid.y+change.dy)*100/stage.h,8,92),
+          gap:clamp(Math.round(group.gap*k),0,120),rowGap:clamp(Math.round(group.rowGap*k),0,80)};
+        const updated=replaceGroup(vtt,c,{...placed,elements});
+        void writeCaptionTrack(projectId,cue.src,updated,'plugin.cut.captionTrack.stepPlace').finally(()=>{setHeld(null);done()});
+        return;
+      }
       let next: Vtt;
       if (gesture === 'move') next = placeCues(vtt, all ? null : ids, (change.dx / stage.w) * 100, (change.dy / stage.h) * 100, drawn);
       else if (gesture === 'scale') next = scaled(vtt, all ? null : ids, change.k);
       else next = resizeCues(vtt, all ? null : ids, ((change.w ?? cue.box.w) / stage.w) * 100, drawn);
       void writeCaptionTrack(projectId, cue.src, next, gesture === 'move' ? 'plugin.cut.captionTrack.stepPlace' : 'plugin.cut.captionTrack.stepLook').finally(done);
     };
+    window.addEventListener('pointercancel', cancel, { once: true });
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-  }, [cues, onPick, onPause, previewRef, projectId, stage.w, stage.h]);
+  }, [activePart, cues, onPick, onPause, previewRef, projectId, stage.w, stage.h]);
 
   if (!cues.length) return null;
   const at = (r: Rect): React.CSSProperties => ({
@@ -184,7 +227,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
   });
   /* a cue as held: moved, scaled about its middle, or as wide as dragged */
   const asHeld = (cue: ShownCue): Rect => {
-    const r = cue.text;
+    const r = cue.parts?.[activePart(cue)]??cue.text;
     if (!held || held.src !== cue.src || (held.ids && !held.ids.has(cue.id))) return r;
     const w = held.w != null ? held.w : r.w * held.k;
     const h = r.h * held.k;
@@ -199,6 +242,8 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
         const r = asHeld(cue);
         return (
           <React.Fragment key={key}>
+            {picked && activePart(cue)>=0 && <div data-caption-hit={cue.id} className="pointer-events-auto absolute" style={at(cue.text)}
+              onPointerDown={ev=>{ev.stopPropagation();editor?.select(-1)}}/>}
             <div data-caption-hit={cue.id} role="presentation"
               className="pointer-events-auto absolute cursor-default"
               style={{ ...at(r), outline: !picked && hover === key ? `1px solid ${FRAME_COLOR}` : undefined }}
@@ -207,6 +252,12 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
             {picked && !cue.locked ? (
               /* the frame every picked thing has: its corners scale, its sides stretch, its middle moves */
               <div data-caption-hit={cue.id} className="pointer-events-auto absolute inset-0" style={{ pointerEvents: 'none' }}
+              onDoubleClick={ev=>{
+                if (!picked || !editor || !cue.parts || !box.current) return;
+                const b=box.current.getBoundingClientRect();
+                const x=(ev.clientX-b.left)*stage.w/b.width,y=(ev.clientY-b.top)*stage.h/b.height;
+                editor.select(cue.parts.findIndex(p=>p&&x>=p.x&&x<=p.x+p.w&&y>=p.y&&y<=p.y+p.h));
+              }}
                 onPointerDown={(e) => {
                   const el = (e.target as Element).closest('[data-layer-kind]');
                   const kind = el?.getAttribute('data-layer-kind');
@@ -217,7 +268,7 @@ export function CaptionStage({ previewRef, projectId, stage, timeMs, onPick, onP
                 }}>
                 {/* the frame's own handles take the pointer (its border and ring do not) */}
                 <div>
-                  <StageTransformFrame scope="layer" edges rotate={false} label={null}
+                  <StageTransformFrame scope="layer" edges={!cue.parts} rotate={false} label={null}
                     frame={{ cx: (r.x + r.w / 2) * scale, cy: (r.y + r.h / 2) * scale, w: r.w * scale, h: r.h * scale, r: 0 }} />
                 </div>
               </div>
