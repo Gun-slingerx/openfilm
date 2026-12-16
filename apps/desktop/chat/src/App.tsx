@@ -1,3 +1,4 @@
+import { deepseekEdit } from '@/lib/deepseek-edit';
 import { HISTORY_PAGE_SIZE, historyStart, earlierHistoryStart } from '@/lib/history-window';
 /**
  * The chat beside Studio: a conversation with an agent (the app's own, or the person's own Claude Code or Codex) about
@@ -1040,7 +1041,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Active editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. Apply edits only to this timeline. This target remains fixed even if the user switches timelines. Save new media in its assets/ folder. For multi-step timeline cutting and packaging, use openfilm edit-plan in this folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue. Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
+          text: `[Active editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. Apply edits only to this timeline. This target remains fixed even if the user switches timelines. Save new media in its assets/ folder. ${agent === 'deepseek' ? deepseekEdit : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in this folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
           images,
           turn,
           options: prefs,

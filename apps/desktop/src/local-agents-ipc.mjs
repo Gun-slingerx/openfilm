@@ -323,7 +323,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
-        env: { ...await agentEnv(agent), OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
+        env: { ...await agentEnv(agent), ...(agent === 'deepseek' ? { CUTFLOW_DEEPSEEK_EDIT: '1' } : {}), OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),

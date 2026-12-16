@@ -161,7 +161,8 @@ test('updates wait for running turns and refuse new starts and prompts while ins
   const { setChosenPaths } = await import('./agents.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'of-updating-'));
   const program = join(dir, 'dsh.mjs');
-  writeFileSync(program, `let buf='';
+  writeFileSync(program, `if (process.env.CUTFLOW_DEEPSEEK_EDIT !== '1') process.exit(1);
+let buf='';
 const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
 process.stdin.on('data', d => { buf+=d; let n; while((n=buf.indexOf('\\n'))>=0){
  const m=JSON.parse(buf.slice(0,n));buf=buf.slice(n+1);let result;

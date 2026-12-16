@@ -5,12 +5,12 @@
  * and writes the same file as it is, nothing taught. A project's subtitles from before (its voices' transcripts, shown
  * by the style in `.openfilm/subtitles.json`) become one here: the lines as the film plays them, the style as CSS.
  */
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
-import { editProjectFilm, readProjectFilm } from './film.mjs';
+import { readProjectFilm } from './film.mjs';
 import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
 export { subtitleStyleVtt };
@@ -70,7 +70,7 @@ function timedWords(line, words) {
  *   POST caption-tracks/from-subtitles { name?, clips? } → { src, text }: what is said (by `clips` alone, their ids, when
  *                                    given) as a new caption track's file (captions/<name>.vtt, a number added when taken)
  *   GET  caption-tracks/speech?clips=a,b → { text }: the same, written nowhere (a caption track made again of it)
- *   POST caption-tracks/sync         { name?, label? } → { made?, updated? }: the captions of what is said kept in step
+ *   POST caption-tracks/sync         {} → { updated? }: the captions of what is said kept in step
  *                                    with the film (syncSpeechCaptions): the track's file made, or written again
  *   POST caption-tracks/new          { name?, text? } → { src, text }: a new caption track's file, of a WebVTT or SRT
  *                                    file's text (importedVtt) or none; put in the film by the caller
@@ -118,8 +118,8 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
     return true;
   }
   if (rest === 'caption-tracks/sync' && req.method === 'POST') {
-    const { name, label } = /** @type {{ name?: unknown, label?: unknown }} */ (await readJson(req));
-    json(res, 200, await syncSpeechCaptions(root, { name, label: typeof label === 'string' && label.trim() ? label.trim() : 'Captions' }));
+    await readJson(req); // Older editors also send a name and label. Neither authorizes creation.
+    json(res, 200, await syncSpeechCaptions(root));
     return true;
   }
   if (rest === 'caption-tracks/translate' && req.method === 'POST') {
@@ -216,16 +216,12 @@ async function subtitlesTrack(root, name, clips = null) {
 }
 
 /**
- * The captions of what is said kept in step with the film, from its transcripts as they are (a voice made with its
- * words timed has one; nothing is transcribed here). With no such track in the film, and none made before (a file of
- * them in captions/ the film has no track for is one the person took out), a track of them is put on top once
- * something is said. One in the film still as Studio wrote it (untouchedSpeech) is written again when what is said
- * changes, its look kept (a cue's own look goes: the cues are new); one the person changed by hand is theirs. Either
- * write is Studio's own, so the agents are told of it (person-edits.mjs studioWrote).
- * @param {string} root @param {{ name?: unknown, label: string }} o
- * @returns {Promise<{ made?: string, updated?: string }>}
+ * Background sync is update-only. Opening a timeline, including one with a transcript
+ * and packaged captions, must never insert a track. Creation uses from-subtitles.
+ * @param {string} root
+ * @returns {Promise<{ updated?: string }>}
  */
-export async function syncSpeechCaptions(root, { name, label }) {
+export async function syncSpeechCaptions(root) {
   const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ ((await readProjectFilm(root)).doc);
   if (!doc) return {};
   const read = async (/** @type {string} */ src) => {
@@ -237,28 +233,17 @@ export async function syncSpeechCaptions(root, { name, label }) {
     const vtt = t.captions ? await read(t.captions.src) : null;
     if (t.captions && vtt && madeOfSpeech(vtt)) { speech = { src: t.captions.src, vtt }; break; }
   }
-  const said = readVtt(await speechVtt(root, speech ? speechClips(speech.vtt) : null));
-  if (speech) {
-    const was = speech.vtt;
-    /* the person's words are theirs: written again only when they are Studio's, or when what is said now says them
-       all (a cut took out a caption's words with its sound) */
-    const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
-    if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
-    const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
-    const next = writeVtt({ ...was, notes: said.notes, styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
-    if (next === writeVtt(was)) return {};
-    await writeAtomic(captionFile(root, speech.src), next);
-    studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);
-    return { updated: speech.src };
-  }
-  if (!said.cues.length) return {};
-  for (const f of await readdir(join(root, CAPTIONS_FOLDER)).catch(() => [])) {
-    const vtt = f.endsWith('.vtt') ? await read(`${CAPTIONS_FOLDER}/${f}`) : null;
-    if (vtt && madeOfSpeech(vtt)) return {};
-  }
-  const made = await subtitlesTrack(root, name ?? label);
-  await editProjectFilm(root, null, [{ op: 'captions', at: 0, captions: { src: made.src, kind: 'captions', label } }]);
-  /* made by Studio, not asked for: the agent is told, so a film.html it wrote from an earlier copy is not a surprise */
-  studioWrote(root, `track\0${made.src}`, `Studio added a caption track of what is said to film.html: ${made.src}.`);
-  return { made: made.src };
+  if (!speech) return {};
+  const said = readVtt(await speechVtt(root, speechClips(speech.vtt)));
+  const was = speech.vtt;
+  /* the person's words are theirs: written again only when they are Studio's, or when what is said now says them
+     all (a cut took out a caption's words with its sound) */
+  const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
+  if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
+  const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
+  const next = writeVtt({ ...was, notes: said.notes, styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
+  if (next === writeVtt(was)) return {};
+  await writeAtomic(captionFile(root, speech.src), next);
+  studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);
+  return { updated: speech.src };
 }

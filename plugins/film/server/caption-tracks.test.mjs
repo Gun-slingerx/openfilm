@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { editProjectFilm } from './film.mjs';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { clipsNote, cueCss, madeOfSpeech, readVtt, speechClips, speechNote } from '../lib/captions.mjs';
 import { captionTrackRoutes, subtitleStyleVtt, subtitlesVtt } from './caption-tracks.mjs';
@@ -118,7 +119,27 @@ test('a new caption track\'s file: none, a WebVTT file as it is, an SRT file\'s 
   } finally { close(); }
 });
 
-test('the captions of what is said: put on top once something is said, written again after a cut while no one changed them, then theirs', async () => {
+test('reopening timelines with packaged or manual captions never adds a speech track', async () => {
+  for (const src of ['captions/plan-example.vtt', 'captions/manual.vtt']) {
+    const text = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nEdited\n';
+    const root = project([{ clips: [], captions: { kind: 'captions', src, label: 'Captions' } }, { clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }], {
+      'assets/vo.mp3': 'x', 'assets/vo.vtt': text.replace('Edited', 'Original'), [src]: text,
+    });
+    const before = readFileSync(join(root, 'film.html'), 'utf8');
+    const { base, close } = await serve(root);
+    try {
+      for (const body of ['{}', '{"name":"Captions","label":"Captions"}']) {
+        const res = await fetch(base + '/caption-tracks/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+        assert.deepEqual(await res.json(), {});
+      }
+      assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), before);
+      assert.equal(readFileSync(join(root, src), 'utf8'), text);
+      assert.equal(existsSync(join(root, 'captions/Captions.vtt')), false);
+    } finally { close(); }
+  }
+});
+
+test('speech sync only updates explicitly created tracks and respects manual edits and removal', async () => {
   const transcript = 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello there\n';
   const root = project([{ clips: [{ id: 'vo', src: 'assets/vo.mp3' }] }], {
     'assets/vo.mp3': 'x',
@@ -132,13 +153,15 @@ test('the captions of what is said: put on top once something is said, written a
   try {
     /* an agent at work before Studio wrote */
     assert.equal(noteFor(root, 'pid:1'), null);
-    assert.deepEqual(await sync(), { made: 'captions/Captions.vtt' });
-    assert.match(readFileSync(join(root, 'film.html'), 'utf8'), /<section>\s*<track kind="captions" src="captions\/Captions\.vtt" label="Captions"/, 'on top of the film');
-    /* Studio's own write: each agent is told once, in its next command or message */
+    assert.deepEqual(await sync(), {});
+    assert.equal(existsSync(join(root, 'captions')), false);
+    const made = await (await fetch(base + '/caption-tracks/from-subtitles', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Captions"}',
+    })).json();
+    assert.equal(made.src, 'captions/Captions.vtt');
+    await editProjectFilm(root, null, [{ op: 'captions', at: 0, captions: { src: made.src, kind: 'captions', label: 'Captions' } }]);
     const told = (agent) => { const n = noteFor(root, agent); if (n) noteSaid(n.id); return n?.line ?? null; };
-    assert.equal(told('pid:1'), 'Studio added a caption track of what is said to film.html: captions/Captions.vtt.');
-    assert.equal(told('pid:1'), null, 'once');
-    assert.match(told('app:chat'), /Studio added a caption track/, 'another agent too');
+    told('pid:1');
     assert.equal(file().cues[0].text, 'Hello there');
     assert.match(file().styles[0], /color: #ffe14d/, 'in the look the subtitles had');
     assert.deepEqual(await sync(), {}, 'nothing changed: nothing written');

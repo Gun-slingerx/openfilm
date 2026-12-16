@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
-import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
+import { randomUUID } from 'node:crypto';
+import { loudnessOf, LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
 import { hasAlpha } from 'openfilm/kernel/seekable';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
@@ -83,7 +84,19 @@ export async function look(args, opts = {}) {
     // PNG with alpha: a page meant as a layer (white type, nothing behind it) is judged by what it draws, not by a
     // default white it never asked for. Every picture of a look is a preview (SPEC §2): a page that takes many
     // samples of its own takes few here, and its check is of those.
-    const shoot = async (t) => { await film.seek(clamp(t), { preview: true }); return film.capture({ format: 'png' }); };
+    const shoot = async (t) => {
+      await film.seek(clamp(t), { preview: true });
+      if (opts.checkCaptions) {
+        const unsafe = await film.page.evaluate(() => Array.from(document.querySelectorAll('[data-film-captions] .cue-text')).some(node => {
+          const r = node.getBoundingClientRect();
+          const frame = node.closest('[data-film-captions]').getBoundingClientRect();
+          return r.width && r.height && (r.left < frame.left + frame.width * .04 || r.right > frame.right - frame.width * .04 ||
+            r.top < frame.top + frame.height * .04 || r.bottom > frame.bottom - frame.height * .04);
+        }));
+        if (unsafe) warnings.push('Caption outside 4% safe area at ' + fmt(t) + 's');
+      }
+      return film.capture({ format: 'png' });
+    };
 
     /* the stretch the sheet and its sound cover */
     let span = at != null ? [at, at] : range ?? [0, end];
@@ -144,7 +157,25 @@ export async function look(args, opts = {}) {
       writeFileSync(file, await sheet(browser, shots.map((x) => ({ ...x, png: cellPicture(x.png, dir) })), m, from, to, wave, marks));
       files.push(file);
     }
-    if (opts.focus) return; // plan already checked durations, no full mix or per-clip probing
+    if (opts.focus) {
+      if (opts.verifyMix && Number.isFinite(dur)) {
+        const wav = join(dir, 'verify-' + randomUUID() + '.wav');
+        try {
+          const signal = AbortSignal.timeout(90000);
+          const clips = await filmSound(s, 0, signal);
+          if (!clips.length) warnings.push('No audible tracks found');
+          else {
+            await mix(clips, dur, wav, ['-c:a', 'pcm_f32le'], { signal });
+            const { lufs, peak } = await loudnessOf(wav, signal);
+            sounds.push(`♪ mix ${lufs} LUFS · ${peak} dBTP`);
+            if (!Number.isFinite(lufs)) warnings.push('Silent mix');
+            if (peak > TRUE_PEAK) warnings.push('True peak exceeds ' + TRUE_PEAK + ' dBTP');
+          }
+        } catch (e) { warnings.push('Mix not verified: ' + e.message); }
+        finally { rmSync(wav, { force: true }); }
+      }
+      return;
+    }
     sounds.push(...listSounds(s, m, span, warnings));
     if (s.loudness) sounds.push(s.loudness);
     /* --loudness: how far the mix is from the target a render or an export would bring it to */

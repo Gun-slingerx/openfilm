@@ -2419,9 +2419,6 @@ export function ProjectView({ projectId, onProject }: {
     for (const f of subtitles) void newCaptionTrack(f, atMs);
     return files.filter((f) => !subtitles.includes(f));
   }, [newCaptionTrack]);
-  /* the captions of what is said kept in step with the film (server caption-tracks syncSpeechCaptions), from the
-     transcripts as they are: a voice made with its words timed is never heard again. Asked as the project opens and
-     whenever what is said changes (a voice put in, a clip cut or moved); not part of the person's undo */
   /* the media the film's words come from: their clips are marked on the timeline */
   const transcribedSrcs = React.useMemo(() => new Set((subs.captions?.cues ?? []).flatMap((c) => (c.src ? [c.src.replace(/#.*$/, '')] : []))), [subs.captions]);
   /* the caption inspector's Info: a caption track's badge, name and language, and where its captions come from */
@@ -2483,17 +2480,18 @@ export function ProjectView({ projectId, onProject }: {
     picked: captionPicked,
     toggle: (clipId: string) => pickCaptionClip(clipId, !captionPicked.has(clipId)),
   } : null), [captionChoosing, heardClips, captionPicked, pickCaptionClip]);
-  const saidKey = subs.captions ? JSON.stringify(subs.captions.cues.map((c) => [c.startMs, c.durMs, c.text])) : null;
+  // Only tracks explicitly linked to speech follow cuts. A transcript alone never requests a new track.
+  const saidKey = speechSrc && subs.captions ? JSON.stringify(subs.captions.cues.map((c) => [c.startMs, c.durMs, c.text])) : null;
   React.useEffect(() => {
     if (saidKey == null) return undefined;
-    let gone = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void fetch(`/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks/sync`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: t('plugin.cut.captionTrack.fileName'), label: t('plugin.cut.captionTrack.name') }),
-      }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { made?: string } | null) => { if (!gone && body?.made) toast.show(t('plugin.cut.captionTrack.autoMade')); });
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: controller.signal,
+      }).catch(() => {});
     }, 300);
-    return () => { gone = true; window.clearTimeout(timer); };
-  }, [projectId, saidKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [projectId, speechSrc, saidKey]);
   const relinkInputRef = React.useRef<HTMLInputElement>(null);
   const relinkTarget = React.useRef<TimelineBlock | null>(null);
   const relinkBlock = React.useCallback(async (block: TimelineBlock, path: string | null) => {

@@ -40,6 +40,14 @@
       },
       "about": "the film's format, player and engine, which the editors build on",
       "actions": {
+        "analyze-media": {
+          "title": { "en": "Analyze timeline media", "zh-CN": "分析时间线素材" },
+          "description": "Cached footage sheets, audio events, transcript and protected intervals for a single timeline.",
+          "effects": "read",
+          "command": "analyze-media",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "server/edit-plan.mjs#analyzeMedia"
+        },
         "edit-plan": {
           "title": { "en": "Apply a timeline plan", "zh-CN": "应用剪辑方案" },
           "description": "From the target timeline folder, run without options for tracks, sources, transcript timing and instructions. Submit one --plan JSON object with base, tracks and checks. --review JSON checks selected seconds without editing.",
