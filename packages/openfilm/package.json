@@ -62,6 +62,7 @@
     "./kernel/server/community-library": "./studio/server/community-library.mjs",
     "./kernel/server/community-share": "./studio/server/community-share.mjs",
     "./kernel/server/derived": "./studio/server/derived.mjs",
+    "./kernel/server/timeline-media": "./studio/server/timeline-media.mjs",
     "./kernel/server/files": "./studio/server/files.mjs",
     "./kernel/server/folder-files": "./studio/server/folder-files.mjs",
     "./kernel/server/fonts": "./studio/server/fonts.mjs",

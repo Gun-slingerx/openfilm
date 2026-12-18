@@ -140,6 +140,7 @@ export interface Wiring {
     pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean; from?: { project: string; sources: MediaSources } }) => void;
     /** The files the film's clips play (each clip's `src`): the media pane marks them, and counts them before one is deleted. */
     usedSrcs: readonly string[];
+    locateMedia?: (sources: readonly string[], index: number) => number;
     /** Files of the project are going to the trash: their clips taken off the film first (null, or why not). */
     onDropClipsForAssets: (paths: readonly string[]) => Promise<string | null>;
     /** The file the app's chat points at, lit in the media pane. */

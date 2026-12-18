@@ -364,6 +364,34 @@ function AppAboutGroup() {
  * what it changed in the files, and its full log (lib/host.ts `developer`). A plugin's own (the film's playback
  * stats) are on its page.
  */
+type LinkInfo = { enabled: boolean; status: string; code?: string; account?: string; linked?: boolean };
+function WorkbenchSettings() {
+  const bridge = (window as unknown as {openfilmNative?: {workbench?: (command: string) => Promise<LinkInfo>}}).openfilmNative?.workbench;
+  const [info,setInfo] = React.useState<LinkInfo>();
+  const [error,setError] = React.useState('');
+  const update = React.useCallback(async (command: string) => {
+    if (!bridge) return;
+    try {
+      setInfo(await bridge(command));
+      if(command !== 'status') setError('');
+    } catch { setError('连接失败，请检查系统密钥存储、FFmpeg 和开发版环境。'); }
+  }, [bridge]);
+  React.useEffect(() => {
+    if (!bridge) return;
+    void update('status');
+    const timer = setInterval(() => void update('status'), 2000);
+    return () => clearInterval(timer);
+  }, [bridge,update]);
+  if (!bridge) return null;
+  return <SettingsGroup title="CutFlow · 剪辑交付" footnote={error || '仅连接 client.heisedelu.cn。按工作台账号的公司权限接单，暂停后停止接单，已下载的本地素材请自行清理。'}>
+    <SettingsItem title="链接管理后台" description={[info?.account,info?.status].filter(Boolean).join(' · ')}
+      control={<SettingsSwitch checked={!!info?.enabled} label="链接管理后台" onChange={on=>void update(on?'on':'off')} />} />
+    {info?.code && <SettingsItem title={info.code} description="5 分钟有效。在工作台「剪辑交付 → CutFlow 设备」添加，核对工作台账号后在本机确认。" control={<button onClick={()=>void navigator.clipboard.writeText(info.code || '')}>复制配对码</button>} />}
+    {info?.code && <SettingsItem title="client.heisedelu.cn" description="登录本人工作台账号，可处理已授权的多家公司订单。" control={<button onClick={()=>void update('browser')}>打开管理后台</button>} />}
+    {info?.linked && <SettingsItem title="设备授权" description="解绑后需重新配对。" control={<button onClick={()=>void update('unlink')}>解除链接</button>} />}
+  </SettingsGroup>;
+}
+
 function DeveloperSection() {
   const t = useT();
   const developer = studioHost?.developer;
@@ -380,6 +408,7 @@ function DeveloperSection() {
   return (
     <SettingsPage note={t('settings.developer.intro')}>
       <DiagnosticsGroup />
+      <WorkbenchSettings />
       {developer ? (
         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}

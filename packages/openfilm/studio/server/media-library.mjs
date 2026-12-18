@@ -14,7 +14,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { fingerprint } from '../../src/media-fingerprint.mjs';
 import { readableLink } from '../../src/media-links.mjs';
-import { bringIn, kindOf, listFiles } from './files.mjs';
+import { bringIn, kindOf, localFiles } from './files.mjs';
 import { libraryRoot as savedRoot } from './saved.mjs';
 import { assetCatalog } from './asset-library.mjs';
 import { carryMade, wordsByFingerprint } from './media-made.mjs';
@@ -120,7 +120,7 @@ export async function searchLibrary({ q = '', kind = null, sort = 'date', limit 
 async function existingCopy(root, fp) {
   const outer = outerProject(root);
   const entries = readRecord(projectRecordFile(outer)).files;
-  for (const file of (await listFiles(root)).files) {
+  for (const file of (await localFiles(root)).files) {
     const entry = entries[relative(outer, resolve(root, file.path)).split(sep).join('/')];
     if (entry?.fp === fp && !entry.gone && entry.size === file.size) return file.path;
   }
@@ -143,6 +143,8 @@ async function takeInto(root, abs) {
   /* on record at once: a second use of it is this file, not another copy */
   await scanProject(root).catch(() => {});
   await carryMade(root, landed);
+  const { recordRoles } = await import('./timeline-roles.mjs');
+  await recordRoles(root, [landed]);
   return landed;
 }
 

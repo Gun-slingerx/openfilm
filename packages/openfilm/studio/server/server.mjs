@@ -25,6 +25,7 @@ import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
+import { timelineListing, originalMedia, recordRoles, reuseMedia } from './timeline-media.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, mediaDocument, makeFolder, moveCheck, moveFile, readable, relink, removeProjectMediaLink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
@@ -1845,6 +1846,23 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* what the project is missing (media-reconnect.mjs): links that lead nowhere, files its clips name that are gone */
     /* how the project's media was made, by path (media-made.mjs): what each was asked with, by whom, from which
        files, its other versions, and the same asked again */
+    if (rest === 'files/originals' && req.method === 'GET') {
+      const { files } = await originalMedia(project.path);
+      return json(res, 200, { files });
+    }
+    if (rest === 'files/reuse' && req.method === 'POST') {
+      const {path,enabled}= /** @type {{path:string,enabled:boolean}} */ (await readJson(req));
+      return json(res,200,await reuseMedia(project.path,path,enabled));
+    }
+    if (rest === 'files/roles' && req.method === 'POST') {
+      const { paths, role } = /** @type {{paths?:unknown,role?:unknown}} */ (await readJson(req));
+      if (!Array.isArray(paths) || !paths.length || paths.length > 500 || !['original','related'].includes(String(role)) ||
+          typeof role !== 'string' || paths.some(p => typeof p !== 'string' || !p.startsWith('assets/'))) {
+        return json(res, 400, {error:'Invalid media role'});
+      }
+      await recordRoles(project.path, paths, role, true);
+      return json(res, 200, {ok:true});
+    }
     if (rest === 'files/made' && req.method === 'GET') return json(res, 200, { made: await madeView(project.path) });
     if (rest === 'files/missing' && req.method === 'GET') {
       /* asked because something looks missing: it is looked for (the pages hear when it is back) */
@@ -1882,7 +1900,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* `folder=1`: with where its files are served (another project's media, shown from this one) */
         if (url.searchParams.get('folder') === '1') return json(res, 200, { ...soundsOfVideoFiles(project.path, await listFiles(project.path)), folder: pages.folderUrl(project) });
         const document = mediaDocument(outer, resolve(project.path));
-        if (document === resolve(project.path)) return conditionalJson(req, res, soundsOfVideoFiles(document, await listFiles(document)));
+        if (document === resolve(project.path)) return conditionalJson(req, res, soundsOfVideoFiles(document, await timelineListing(document)));
         return conditionalJson(req, res, filesFrom(soundsOfVideoFiles(document, await listFiles(document)), relative(document, resolve(project.path)).split(sep).join('/')));
       }
       /* the body is the file itself, streamed to disk: an import of any size */

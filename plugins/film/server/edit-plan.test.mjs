@@ -177,3 +177,20 @@ test('fast plan accepts an AI semantic choice and rejects altered words before c
   pick.parts[0] = '机械';
   assert.match((await apply({ plan })).lines.join('\n'), /"preset":"comparison","timing":"sentence"/);
 });
+
+test('sound ownership is recorded on apply only, within the target', async (t) => {
+  const { originalMedia, timelineListing } = await import('openfilm/kernel/server/timeline-media');
+  const { root, file, plan, apply } = await fixture(t);
+  await mkdir(file('assets'));
+  const sound = 'assets/custom.wav';
+  await writeFile(file(sound), await readFile(file('pop.wav')));
+  plan.tracks[2].role = 'new-sfx';
+  plan.tracks[2].clips[0].src = sound;
+  const check = await apply({ plan: { ...plan, validateOnly: true } });
+  assert.notEqual(check.ok, false, check.lines.join('\n'));
+  assert.ok((await originalMedia(root)).sources.has(sound));
+  const result = await apply({ plan });
+  assert.notEqual(result.ok, false, result.lines.join('\n'));
+  assert.equal((await timelineListing(root)).timelineMedia.roles[sound], 'related');
+  assert.ok(!(await originalMedia(root)).sources.has(sound));
+});

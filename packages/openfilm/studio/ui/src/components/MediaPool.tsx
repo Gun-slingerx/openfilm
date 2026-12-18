@@ -1,3 +1,4 @@
+import { timelineMedia, relatedKinds, relatedMatches, type RelatedKind, type Usage, type MediaRole } from '../lib/timeline-media';
 import { poolPath, rebasePoolPath } from '../lib/media-pool-identity';
 /**
  * Studio's media pane: everything at one top level called All, folders as tiles beside the files, double-click a
@@ -155,9 +156,15 @@ export interface MediaPoolProps {
   pathBase?: string;
   /** The project's media and pages; null while the first listing loads (the pane stays blank). */
   listing: MediaListing | null;
+  timeline?: Pick<Parameters<typeof timelineMedia>[1], 'generated' | 'identities' | 'roles' | 'shared'> & {
+    owners?: Record<string,string>;
+    hints?: Record<string,string>;
+    reuse?: (path: string, enabled: boolean) => Promise<void>;
+    verbOf?: (path: string) => string | undefined; saveRole?: (paths: readonly string[], role: MediaRole) => Promise<void> };
   sources: MediaSources;
   /** Every clip `src` on the timeline, for the Added badge and the delete count. */
   usedSrcs?: readonly string[];
+  locateMedia?: (sources: readonly string[], index: number) => number;
   /** The file the viewer and inspector are showing (the host owns it, so a click elsewhere can clear it). */
   selectedPath?: string | null;
   onSelectFile: (file: WorkspaceResource | null) => void;
@@ -298,9 +305,9 @@ export function MediaPool({
   projectId,
   stateKey = projectId,
   pathBase = '',
-  listing: media,
+  listing, timeline,
   sources,
-  usedSrcs = [],
+  usedSrcs = [], locateMedia,
   selectedPath,
   onSelectFile,
   onFolderChange, onSearchChange,
@@ -338,6 +345,20 @@ export function MediaPool({
   badgeOf,
 }: MediaPoolProps) {
   const t = useT();
+  const roleKey = 'cutflow.media-roles.v1.' + projectId;
+  const [roles, setRoles] = React.useState<Record<string,MediaRole>>(() => {
+    try { return timeline ? JSON.parse(localStorage.getItem(roleKey) || '{}') ?? {} : {}; } catch { return {}; }
+  });
+  const [category, setCategory] = React.useState<RelatedKind | 'all'>('all');
+  const [usage, setUsage] = React.useState<Usage>('all');
+  const [cursor, setCursor] = React.useState<{ path: string; next: number; total: number } | null>(null);
+  const [relatedDir, setRelatedDir] = React.useState('');
+  const resetRelated = () => { setRelatedDir(''); setCategory('all'); setUsage('all'); setCursor(null); };
+  const [section, setSection] = React.useState<'root' | 'related' | 'others'>('root');
+  const pool = React.useMemo(() => timeline && listing ? timelineMedia(listing, {
+    ...timeline, roles: {...timeline.roles, ...roles}, sources: usedSrcs, reveal: reveal?.path,
+  }) : null, [timeline, listing, roles, usedSrcs, reveal?.path]);
+  const media = pool?.listing ?? listing;
   const clipboard = useResourceClipboard();
   const [transferring, setTransferring] = React.useState(false);
   const [transferTarget, setTransferTarget] = React.useState<{ paths: string[]; mode: 'copy' | 'link' } | null>(null);
@@ -374,6 +395,7 @@ export function MediaPool({
   const [osDrag, setOsDrag] = React.useState(false);
   const [poolDocument, setPoolDocument] = React.useState({ projectId, stateKey, pathBase });
   if (poolDocument.projectId !== projectId) {
+    resetRelated(); setSection('root');
     setPoolDocument({ projectId, stateKey, pathBase });
     if (poolDocument.stateKey === stateKey) {
       const rebase = (path: string) => rebasePoolPath(path, poolDocument.pathBase, pathBase);
@@ -384,6 +406,54 @@ export function MediaPool({
     // An open operation must not retain closures targeting the previous document.
     setMenu(null); setConfirm(null); setRenaming(null); setCreating(false);
   }
+  const visit = (next: typeof section) => {
+    resetRelated(); setSection(next); setAt(''); setQuery(''); setPicked([]); setCreating(false); setRenaming(null);
+    setView(v => v.filter === 'all' ? v : { ...v, filter: 'all' });
+    anchor.current = null; keyboardPick.current = null;
+    if (gridRef.current) gridRef.current.scrollTop = 0;
+  };
+  const ownerOf = (path: string) => Object.entries(timeline?.owners ?? {}).find(([prefix]) => path.startsWith(prefix))?.[1];
+  const reuse = async (path: string, enabled: boolean) => {
+    if (!timeline?.reuse) return;
+    try {
+      await timeline.reuse(path, enabled);
+      setPicked([]);
+      showFile(null);
+      setNotice(enabled ? '已引用到当前时间线的素材面板' : '已取消引用，源文件保持不变');
+    } catch { setNotice('无法更新引用，请检查来源时间线和文件是否仍然可用。'); }
+  };
+  // Early versions kept manual choices only on this device. Carry them through the next explicit move.
+  const movedRoles = async (from: string, to: string) => {
+    if (!timeline) return;
+    const changes = Object.entries(roles).filter(([path]) => path === from || path.startsWith(from + '/'));
+    if (!changes.length) return;
+    setRoles(prev => {
+      const next = {...prev};
+      for (const [path,role] of changes) {
+        delete next[path];
+        next[to + path.slice(from.length)] = role;
+      }
+      return next;
+    });
+    try {
+      const stored = JSON.parse(localStorage.getItem(roleKey) || '{}');
+      for (const [path, role] of changes) {
+        delete stored[path];
+        stored[to + path.slice(from.length)] = role;
+      }
+      localStorage.setItem(roleKey, JSON.stringify(stored));
+      for (const [path,role] of changes) await timeline.saveRole?.([to + path.slice(from.length)],role);
+    } catch { setNotice('素材已移动，手动分类同步失败'); }
+  };
+  const classify = async (file: WorkspaceResource, role: MediaRole) => {
+    try { await timeline?.saveRole?.(pool?.aliases.get(file.path) ?? [file.path], role); }
+    catch { setNotice('未能保存素材分类'); return; }
+    const next = { ...roles };
+    for (const path of pool?.aliases.get(file.path) ?? [file.path]) next[path] = role;
+    try { localStorage.setItem(roleKey, JSON.stringify(next)); }
+    catch { setNotice('未能保存素材分类'); return; }
+    setRoles(next); setPicked([]);
+  };
   const inputRef = React.useRef<HTMLInputElement>(null);
   const inSaved = scope === 'saved';
   React.useLayoutEffect(() => {
@@ -393,7 +463,7 @@ export function MediaPool({
   React.useEffect(() => { onSearchChange?.(query); }, [query, onSearchChange]);
   React.useEffect(() => { setQuery(''); }, [scope]);
   /* the top folder: All of the project's media, or Saved */
-  const topName = rootName ?? (inSaved ? t('saved.title') : t('media.filter_all'));
+  const topName = rootName ?? (timeline ? '当前时间线' : inSaved ? t('saved.title') : t('media.filter_all'));
 
   React.useEffect(() => { setView(loadView(stateKey)); setAtState(OPEN_FOLDER.get(stateKey) ?? ''); setPicked([]); setQuery(''); setFolderHistory({ entries: [''], index: 0 }); }, [stateKey]);
   /* the file the viewer shows is the host's: the one clicked last, when it is a file. One shown from elsewhere (a click
@@ -427,10 +497,35 @@ export function MediaPool({
     return [...media.pages, ...files];
   }, [media, assetRel]);
 
+  const relatedCount = pool ? allFiles?.filter(f => pool.related.has(f.path)).length ?? 0 : 0;
+  const hasRelated = !!relatedCount || !!pool?.directories.length;
+  const showRelatedDirs = section === 'related' && !relatedDir && !query.trim() && view.filter === 'all' && category === 'all' && usage === 'all';
+  const virtual = Boolean(pool && section !== 'root');
+  const viewFiles = React.useMemo(() => {
+    if (!pool || !allFiles) return allFiles;
+    if (section === 'others') return pool.others;
+    if (section === 'root' && (query.trim() || view.filter !== 'all')) return allFiles;
+    if (section === 'related') return allFiles.filter(f => {
+      if (!pool.related.has(f.path)) return false;
+      const directory = pool.directoryOf(f.path);
+      if (relatedDir ? directory !== relatedDir : showRelatedDirs && directory) return false;
+      const hint = timeline?.hints?.[f.path];
+      const source = hint ? {...f, path: hint, name: hint.split('/').pop() ?? f.name} : f;
+      return relatedMatches(source, pool.uses.get(f.path) ?? 0, category, usage, timeline?.verbOf?.(f.path));
+    });
+    return allFiles.filter(f => !pool.related.has(f.path));
+  }, [allFiles, pool, section, query, view.filter, category, usage, timeline, relatedDir, showRelatedDirs]);
+  React.useEffect(() => {
+    if (pool && ((section === 'related' && !hasRelated) || (section === 'others' && !pool.others.length))) {
+      setSection('root'); setPicked([]);
+    }
+    if (relatedDir && !pool?.directories.includes(relatedDir)) setRelatedDir('');
+  }, [pool, hasRelated, section, relatedDir]);
+
   // A physical folder searches its descendants; Home and smart views search their own full result set.
   const scopedFiles = React.useMemo(() => browser?.explorer && !browser.flat && at
-    ? allFiles?.filter(file => file.path.startsWith(`${root}/${at}/`)) ?? null : allFiles,
-  [allFiles, root, at, Boolean(browser?.explorer), browser?.flat]);
+    ? allFiles?.filter(file => file.path.startsWith(`${root}/${at}/`)) ?? null : viewFiles,
+  [viewFiles, allFiles, root, at, Boolean(browser?.explorer), browser?.flat]);
 
   /* every folder under assets/ but a tool's (fonts) */
   const folders = React.useMemo(() => (media ? media.dirs.filter((dir) => !hiddenDir(dir)) : []), [media]);
@@ -454,7 +549,7 @@ export function MediaPool({
   }, [versionsOf, picked, selectedPath, revealing, litPath]);
 
   const listed = React.useMemo((): { items: Item[]; counts: ReadonlyMap<string, number> } | null => {
-    if (!allFiles) return null;
+    if (!allFiles || !viewFiles) return null;
     const q = query.trim();
     const order = (a: WorkspaceResource, b: WorkspaceResource) => {
       /* as added: the oldest first, what comes in goes last */
@@ -465,7 +560,7 @@ export function MediaPool({
     };
     /* searching or showing one kind looks through every folder at once */
     const said = (f: WorkspaceResource, of?: (file: WorkspaceResource) => string | undefined) => Boolean(q && of && mediaNameMatches(of(f) ?? '', q));
-    if (q || view.filter !== 'all' || browser?.flat) {
+    if (virtual || q || view.filter !== 'all' || browser?.flat) {
       const found = stacked((scopedFiles ?? [])
         .filter((f) => (view.filter === 'all' || filterOf(f) === view.filter) && (mediaNameMatches(f.name, q) || said(f, wordsOf)))
         .sort(browser?.recent ? (a, b) => (b.addedMs ?? b.mtimeMs) - (a.addedMs ?? a.mtimeMs) : order));
@@ -474,21 +569,24 @@ export function MediaPool({
       return { items: [...gathered, ...found.files.map((file) => ({ type: 'file' as const, file }))], counts: found.counts };
     }
     /* the project's pages are at the top; a page put in a folder is in its folder */
-    const here = stacked(allFiles.filter((f) => (inMedia(f.path) ? relDir(assetRel(f.path)) === at : at === '')).sort(order));
+    const here = stacked(viewFiles.filter((f) => (inMedia(f.path) && !pool?.directoryOf(f.path) ? relDir(assetRel(f.path)) === at : at === '')).sort(order));
     /* the folders here, what each holds and its cover (lib/media-folders) */
-    const sub = folderFaces(allFiles, folders, at, (path) => (inMedia(path) ? assetRel(path) : null)).map((face) => ({ type: 'folder' as const, ...face }));
+    const sub = folderFaces(viewFiles, folders, at, (path) => (inMedia(path) ? assetRel(path) : null)).map((face) => ({ type: 'folder' as const, ...face }));
     return { items: [...sub, ...here.files.map((file) => ({ type: 'file' as const, file }))], counts: here.counts };
-  }, [allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
+  }, [pool, virtual, viewFiles, allFiles, scopedFiles, folders, at, query, view, assetRel, inMedia, wordsOf, stacked, browser?.flat, browser?.recent, browser?.gatheredFolders]);
   const items = listed?.items ?? null;
   const stackCounts = listed?.counts;
   const addedPaths = React.useMemo(() => {
+    if (pool) return new Set(pool.uses.keys());
     const used = [...new Set(usedSrcs)];
     return new Set(used.length ? (items ?? []).flatMap((item) =>
       item.type === 'file' && used.some((src) => srcHitsAsset(src, item.file.path)) ? [item.file.path] : [],
     ) : []);
-  }, [items, usedSrcs]);
+  }, [items, usedSrcs, pool]);
   React.useEffect(() => { browser?.onCount?.(items?.length ?? 0); }, [items?.length, browser?.onCount]);
-  const entryProtected = (path: string) => (browser?.protectedEntry ?? browser?.protectedPath)?.(path) ?? false;
+  const entryProtected = (path: string) => pool
+    ? !path.startsWith('assets/') || pool.foldersWithRelated.has(path) || (pool.aliases.get(path)?.length ?? 0) > 1
+    : (browser?.protectedEntry ?? browser?.protectedPath)?.(path) ?? false;
 
   /* a file asked to be shown: its folder opened (pages are at the top), a search or a filter that hides it let go */
   const gridRef = React.useRef<HTMLDivElement>(null);
@@ -503,17 +601,20 @@ export function MediaPool({
     observer.observe(moreRef.current);
     return () => observer.disconnect();
   }, [renderCount, items?.length]);
-  const revealFile = reveal && !reveal.done ? allFiles?.find((f) => f.path === reveal.path) : undefined;
+  const revealFile = reveal && !reveal.done ? allFiles?.find((f) => f.path === reveal.path) ?? pool?.others.find(f => f.path === reveal.path) : undefined;
   const revealFilter = revealFile ? filterOf(revealFile) : null;
-  const revealFolder = revealFile && inMedia(revealFile.path) ? relDir(assetRel(revealFile.path)) : '';
+  const revealFolder = revealFile && !pool?.related.has(revealFile.path) && !pool?.directoryOf(revealFile.path) && inMedia(revealFile.path) ? relDir(assetRel(revealFile.path)) : '';
   const [flash, setFlash] = React.useState<{ path: string; seq: number } | null>(null);
   const scrolled = React.useRef<number | null>(null);
   React.useEffect(() => {
     if (!reveal || !shown || !revealFilter) return;
     setQuery('');
     setView((v) => (v.filter === 'all' || v.filter === revealFilter ? v : { ...v, filter: 'all' }));
-    setAt(revealFolder);
-  }, [reveal, revealFilter, revealFolder, setAt, shown]);
+    const target = pool?.related.has(reveal.path) ? 'related' : pool?.others.some(f=>f.path===reveal.path) ? 'others' : 'root';
+    resetRelated(); setSection(target);
+    if (target === 'related') setRelatedDir(pool?.directoryOf(reveal.path) ?? '');
+    setAt(target === 'root' ? revealFolder : '');
+  }, [reveal, revealFilter, revealFolder, setAt, shown, pool]);
   React.useEffect(() => {
     if (!reveal || !revealFilter || !shown || scrolled.current === reveal.seq || query || at !== revealFolder
       || (view.filter !== 'all' && view.filter !== revealFilter)) return;
@@ -538,7 +639,7 @@ export function MediaPool({
   const folderPath = (rel: string) => (rel ? `${root}/${rel}` : root);
   /* a folder opened: in the pane, or where it is (a gathering place's: browser.openFolder) */
   const openFolder = (rel: string) => { setPicked([]); if (browser?.openFolder) browser.openFolder(rel); else setAt(rel); };
-  const readOnly = Boolean(browser?.protectedPath?.(folderPath(at)));
+  const readOnly = virtual || Boolean(browser?.protectedPath?.(folderPath(at)));
   const keyOf = React.useCallback((item: Item) => (item.type === 'folder' ? `${root}/${item.rel}` : item.file.path), [root]);
   /* the items as shown, by key: a ⇧-click's run goes along them */
   const order = React.useMemo(() => (items ?? []).map(keyOf), [items, keyOf]);
@@ -610,8 +711,10 @@ export function MediaPool({
   /* a card gives way to the file once the listing has it (or a while after it landed, if it never shows here); what
      came in is selected and scrolled to, so it is found among many */
   React.useEffect(() => {
-    if (!media) return;
-    const have = new Set([...media.files.map((f) => f.path), ...media.dirs.map((d) => `${media.dir}/${d}`)]);
+    // A duplicate sound or a folder containing only related files may have no tile.
+    // Confirm the upload against the full listing, before the presentation filter.
+    if (!listing || !uploadsRef.current.length) return;
+    const have = new Set([...listing.files.map((f) => f.path), ...listing.dirs.map((d) => `${listing.dir}/${d}`)]);
     const arrived = uploadsRef.current.flatMap((u) => (u.landed && have.has(u.landed) ? [u.landed] : []));
     dropUploads((u) => Boolean(u.landed && have.has(u.landed)));
     if (!arrived.length) return undefined;
@@ -621,7 +724,7 @@ export function MediaPool({
       gridRef.current?.querySelector(`[data-media-key="${CSS.escape(arrived[arrived.length - 1]!)}"]`)?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [media, dropUploads]);
+  }, [listing, uploads, dropUploads]);
   const landedCount = uploads.filter((u) => u.landed).length;
   React.useEffect(() => {
     if (!landedCount) return undefined;
@@ -659,7 +762,7 @@ export function MediaPool({
     for (const path of going) {
       // eslint-disable-next-line no-await-in-loop
       const result = await onMove(path, `${into}/${nameOf(path)}`);
-      if (result === 'ok') moved.push(path);
+      if (result === 'ok') { moved.push(path); await movedRoles(path, `${into}/${nameOf(path)}`); }
       else if (result === 'taken') taken ??= nameOf(path);
       else failed = true;
     }
@@ -762,7 +865,7 @@ export function MediaPool({
     }
     const result = await onMove(path, to);
     if (result !== 'ok') setNotice(t(result === 'taken' ? 'assets.renameTaken' : 'assets.renameFailed'));
-    else if (selectedPath === path) showFile(null);
+    else { await movedRoles(path, to); if (selectedPath === path) showFile(null); }
   };
 
   /* a folder just named stays where it was typed until the listing has it: no blink between Enter and the refresh */
@@ -831,7 +934,30 @@ export function MediaPool({
       }),
     };
   };
+  const locate = (path: string) => {
+    if (!pool || !locateMedia) return;
+    const index = cursor?.path === path ? cursor.next : 0;
+    const total = locateMedia(pool.references(path), index);
+    // Returning to the film closes the source preview. Keep the tile picked for the next jump.
+    if (total) sentPath.current = null;
+    setCursor(total ? { path, next: (index + 1) % total, total } : null);
+    if (!total) setNotice('暂时找不到对应片段，请检查字幕是否已加载或时间线是否有变化。');
+  };
+  const canLocate = (path: string) => locateMedia && pool?.related.has(path) && pool.uses.has(path);
+  const locateLabel = (path: string) => cursor?.path === path && cursor.total > 1
+    ? '定位下一处 ' + (cursor.next + 1) + '/' + cursor.total : '定位到时间线';
   const fileMenu = (file: WorkspaceResource): ContextMenuEntry[] => [
+    ...(timeline?.reuse && ownerOf(file.path) && (section === 'others' || timeline.shared?.includes(file.path)) ? [{
+      id: 'reuse', label: section === 'others' ? '引用到当前时间线' : '取消引用',
+      hint: pool?.uses.has(file.path) ? '剪辑中正在使用' : ownerOf(file.path),
+      disabled: !!pool?.uses.has(file.path) || !!file.link?.missing,
+      onSelect: () => { void reuse(file.path, section === 'others'); },
+    }] : []),
+    ...(canLocate(file.path) ? [{ id: 'locate', label: locateLabel(file.path), onSelect: () => locate(file.path) }] : []),
+    ...(pool && section !== 'others' && file.path.startsWith('assets/') ? [{
+      id: 'classify', label: pool.related.has(file.path) ? '移回原片素材' : '移入关联素材',
+      icon: <FolderInput size={14} />, onSelect: () => classify(file, pool.related.has(file.path) ? 'original' : 'related'),
+    }] : []),
     ...copyEntries([file.path]),
     ...(browser?.menu?.([file]) ?? []),
     ...(fileRef && onRefer ? [
@@ -845,7 +971,7 @@ export function MediaPool({
     ...commonEntries(file.path),
     ...(onSave ? saveToEntry(saveFolders, { id: 'save', label: t('saved.add'), many: t('saved.addTo'), icon: <BookmarkPlus size={14} />, pick: (into) => onSave([file], into) }) : []),
     { id: 'sep', separator: true } as const,
-    ...linkEntries(file.path, false),
+    ...(entryProtected(file.path) ? [] : linkEntries(file.path, false)),
     /* web pages are the film's code, written by the person's agent (and named in each other's code): not renamed
        here; any file can be deleted, to the Trash, its clips with it */
     ...(file.kind === 'video' && onExtractAudio ? [{
@@ -875,7 +1001,7 @@ export function MediaPool({
   const manyMenu = (keys: readonly string[]): ContextMenuEntry[] => [
     ...copyEntries([...keys]),
     ...(browser?.menu?.(keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'file' ? [item.file] : []; }), keys.flatMap(key => { const item = itemByKey.get(key); return item?.type === 'folder' ? [item.rel] : []; })) ?? []),
-    ...(onCollect && keys.some((key) => linkOf(key) && !linkOf(key)!.missing) ? [{
+    ...(onCollect && !keys.some(entryProtected) && keys.some((key) => linkOf(key) && !linkOf(key)!.missing) ? [{
       id: 'collect', label: t('media.collect'), note: t('media.collectNote'), icon: <HardDriveDownload size={14} />,
       onSelect: () => { void collectAll(keys.filter((key) => linkOf(key) && !linkOf(key)!.missing)); },
     }] : []),
@@ -1167,6 +1293,9 @@ export function MediaPool({
           requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-media-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' }));
           return;
         }
+        if (virtual && (e.key === 'Escape' || (e.key === 'ArrowUp' && (e.metaKey || e.altKey))) && !chosen.length) {
+          e.preventDefault(); e.stopPropagation(); visit(relatedDir ? 'related' : 'root'); return;
+        }
         if (browser && e.key === 'ArrowUp' && (e.metaKey || e.altKey) && at && !flat) {
           e.preventDefault(); e.stopPropagation(); setPicked([]); setAt(at.split('/').slice(0, -1).join('/')); return;
         }
@@ -1204,7 +1333,7 @@ export function MediaPool({
         if (!fromComputer(e.dataTransfer)) return;
         const files = mediaDropFiles(e.dataTransfer);
         e.preventDefault(); e.stopPropagation(); setOsDrag(false); setDropTarget(null);
-        if (browser?.gathered) return;
+        if (browser?.gathered || virtual) return;
         void importFiles(files);
       }}
     >
@@ -1297,7 +1426,14 @@ export function MediaPool({
       </>}
       {/* where you are: All, then the folders you went into (drop a file on one to move it there) */}
       {!browser?.explorer && (!browser?.flat || query.trim() || view.filter !== 'all') ? <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-hidden px-2.5 text-[12.5px]">
-        {flat ? (
+        {virtual ? <>
+          <button type="button" className="shrink-0 px-1 hover:underline" onClick={()=>visit('root')}>{topName}</button>
+          <ChevronRight size={12} />
+          {relatedDir ? <>
+            <button type="button" className="shrink-0 hover:underline" onClick={()=>visit('related')}>关联素材</button>
+            <ChevronRight size={12} /><span className="truncate font-medium">{relatedDir}</span>
+          </> : <span className="font-medium">{section === 'related' ? '关联素材' : '其他时间线素材'}</span>}
+        </> : flat ? (
           <span className="truncate text-[var(--text-muted)]">
             {view.filter !== 'all' ? t(`media.filter_${view.filter}`) : t('media.results')}
           </span>
@@ -1322,8 +1458,28 @@ export function MediaPool({
             })}
           </>
         )}
+        {pool && !virtual && !!pool.others.length && <button type="button" className="ml-auto shrink-0 text-[var(--text-muted)] hover:underline" onClick={()=>visit('others')}>其他时间线素材</button>}
       </div> : null}
 
+      {pool && section === 'others' && timeline?.reuse && <div className="flex items-center gap-2 px-3 pb-2 text-xs text-[var(--text-muted)]">
+        <span className="truncate">{chosen.length === 1 ? ownerOf(chosen[0]!) : '选择素材可引用到当前时间线，无需复制文件'}</span>
+        {chosen.length === 1 && ownerOf(chosen[0]!) && <button type="button" className="ml-auto shrink-0 text-[var(--accent)] hover:underline"
+          onClick={()=>void reuse(chosen[0]!,true)}>引用到当前时间线</button>}
+      </div>}
+      {pool && section === 'related' && <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2 text-[12px]">
+        <select aria-label="关联素材分类" className="rounded-md bg-[var(--bg-hover)] px-2 py-1" value={category}
+          onChange={e => { setCategory(e.target.value as typeof category); setPicked([]); setCursor(null); }}>
+          <option value="all">全部分类</option>
+          {relatedKinds.map(k => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <select aria-label="使用状态" className="rounded-md bg-[var(--bg-hover)] px-2 py-1" value={usage}
+          onChange={e => { setUsage(e.target.value as Usage); setPicked([]); setCursor(null); }}>
+          <option value="all">全部状态</option><option value="used">已使用</option><option value="unused">未使用</option>
+        </select>
+        <span className="text-[var(--text-muted)]">{(items?.length ?? 0) + (showRelatedDirs ? pool?.directories.length ?? 0 : 0)} 项</span>
+        {chosen.length === 1 && canLocate(chosen[0]!) &&
+          <button type="button" className="ml-auto text-[var(--accent)] hover:underline" onClick={() => locate(chosen[0]!)}>{locateLabel(chosen[0]!)}</button>}
+      </div>}
       {missing > 0 && onFindMissing ? (
         <div data-media-missing="" className="mx-2.5 mb-2 flex shrink-0 items-center gap-2 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[12px] text-[var(--text-muted)]">
           <Unlink size={12} className="shrink-0 text-[var(--err)]" />
@@ -1362,7 +1518,10 @@ export function MediaPool({
           <div className="pointer-events-none absolute z-20 rounded-[2px] border border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
             style={{ left: marquee.left, top: marquee.top, width: marquee.right - marquee.left, height: marquee.bottom - marquee.top }} />
         ) : null}
-        {media?.loading && !items?.length ? <div role="status" className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]"><Loader2 size={15} className="animate-spin" />{t('projects.opening')}</div> : items && !items.length && !creating && !(flat ? [] : uploads.filter((u) => u.into === at)).length ? (
+        {media?.loading && !items?.length ? <div role="status" className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]"><Loader2 size={15} className="animate-spin" />{t('projects.opening')}</div> : items && !items.length && !(hasRelated && !virtual && !flat && !at) && !(showRelatedDirs && pool?.directories.length) && !creating && !(flat ? [] : uploads.filter((u) => u.into === at)).length ? (
+          relatedDir && !flat && category === 'all' && usage === 'all' ? <p className="pt-6 text-center text-xs text-[var(--text-muted)]">此文件夹为空</p> :
+          section === 'related' ? <p className="pt-6 text-center text-xs text-[var(--text-muted)]">没有符合条件的关联素材。
+            <button className="ml-2 underline" onClick={() => visit('related')}>清除筛选</button></p> :
           flat && (!browser?.flat || query.trim() || view.filter !== 'all') ? <p className="px-1 pt-6 text-center text-[12px] text-[var(--text-muted)]">{t('media.noMatch')}</p> : (
             <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
               <Clapperboard size={22} className="text-[var(--text-faint)]" />
@@ -1388,6 +1547,19 @@ export function MediaPool({
                 <span className={COL_DUR}>{t('assets.propDuration')}</span>
               </div>
             ) : null}
+            {pool && (showRelatedDirs ? pool.directories : hasRelated && !virtual && !flat && !at ? [''] : []).map(dir => {
+              const label = dir || '关联素材';
+              const count = dir ? allFiles?.filter(f => pool.related.has(f.path) && pool.directoryOf(f.path) === dir).length : relatedCount;
+              return <button key={label} type="button" data-related-folder={dir} aria-label={label}
+                onClick={() => { visit('related'); setRelatedDir(dir); }}
+                className={rows ? 'flex h-10 items-center gap-3 rounded px-2 hover:bg-[var(--bg-hover)]' : 'min-w-0 self-start text-left'}>
+                <span className={rows ? 'flex w-10 justify-center' : 'flex aspect-video items-center justify-center rounded-md bg-[var(--bg-hover)] hover:bg-[var(--border)]'}>
+                  <FolderOpen size={rows ? 22 : 34} className="text-[var(--accent)]" />
+                </span>
+                <span className="mt-1 flex min-w-0 items-center gap-1 px-0.5 text-[12px]"><span className="truncate">{label}</span>
+                  <span className="text-[var(--text-muted)]">{count}</span></span>
+              </button>;
+            })}
             {creating ? <NewFolderTile row={rows} label={t('assets.newFolder')} onDone={(name) => void makeFolder(name)} onCancel={() => setCreating(false)} /> : null}
             {pendingFolder && !pendingListed ? <NewFolderTile row={rows} label={pendingFolder} /> : null}
             {(items ?? []).slice(0, renderCount).map((item) => item.type === 'folder' ? (
@@ -1427,7 +1599,7 @@ export function MediaPool({
                 lit={litPath === item.file.path}
                 revealed={flash?.path === item.file.path}
                 {...(item.file.link ? { linkLabel: item.file.link.missing ? t('media.linkMissing') : t('media.linkedFrom').replace('{path}', item.file.link.to) } : {})}
-                {...(addedPaths.has(item.file.path) ? { addedLabel: t('media.addedToTimeline') } : {})}
+                {...(addedPaths.has(item.file.path) ? { addedLabel: pool?.related.has(item.file.path) && (pool.uses.get(item.file.path) ?? 0) > 1 ? '已使用 ' + pool.uses.get(item.file.path) + ' 次' : t('media.addedToTimeline') } : {})}
                 {...(item.file.proxy && item.file.proxy.state !== 'ready' ? { proxyLabel: proxyText(item.file.proxy, t) } : {})}
                 renaming={renaming === item.file.path}
                 {...(fileRef ? { studioRef: () => fileRef(item.file) } : {})}
@@ -1444,7 +1616,7 @@ export function MediaPool({
                 }}
                 onPress={(e) => press(item, e)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
-                typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
+                typeText={ownerOf(item.file.path) ?? (pool?.related.has(item.file.path) && section === 'root' ? '关联素材' : browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase()))}
                 library={inSaved}
                 {...(stackCounts?.get(item.file.path) ? { versions: stackCounts.get(item.file.path)!, versionsLabel: t('made.versions').replace('{n}', String(stackCounts.get(item.file.path))) } : {})}
                 {...(item.file.bundle?.props ? { componentMark: t('saved.component') } : {})}

@@ -1,9 +1,10 @@
 // A single agent edit of the current film. Tracks are addressed in the input revision.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { originalMedia, originalVideo, recordRoles } from 'openfilm/kernel/server/timeline-media';
 import { outerProject } from 'openfilm/kernel/project-folder';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { readVtt, writeVtt } from 'openfilm/kernel/webvtt';
@@ -66,23 +67,23 @@ export async function baseFor(root, film, assets = media(root)) {
   return revOf(JSON.stringify(revisions));
 }
 
+async function originalsOf(root, film) {
+  const active = film.value.tracks.flatMap(row => row.clips.map(c => c.src).filter(Boolean));
+  return (await originalMedia(root, active)).sources;
+}
+
+export async function listOriginals(_, {cwd:root,project}) {
+  if (!root || root !== project) throw Error('Expected timeline folder');
+  const film = await readProjectFilm(root);
+  if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
+  if (!film.value) throw Error(film.problems.join(' '));
+  return {lines:[JSON.stringify({originals:[...await originalsOf(root,film)]})]};
+}
+
 async function context(root, film, assets) {
   const lines = [instructions, 'Current timeline:', JSON.stringify({ base: await baseFor(root, film, assets), ...film.value })];
-  const sources = new Set();
-  for (const row of film.value?.tracks ?? []) {
-    for (const c of row.clips) sources.add(c.src);
-    if (row.captions) sources.add(row.captions.src);
-  }
-  async function list(dir) {
-    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-      if (sources.size >= 150) return;
-      if (e.name.startsWith('.')) continue;
-      const file = join(dir, e.name);
-      if (e.isDirectory()) await list(file);
-      else if (['video', 'sound'].includes(kindOf({ src: file }))) sources.add(relative(root, file).split(sep).join('/'));
-    }
-  }
-  await list(join(root, 'assets'));
+  const sources = assets.originals;
+  lines.push(JSON.stringify({ originals: [...sources] }));
   const read = new Set();
   const hasFootage = film.value.tracks.some((r) => r.clips.some((c) => kindOf(c) === 'video'));
   let frames = 0;
@@ -403,6 +404,7 @@ export function enqueueAnalysis(root, files, scope) {
         const [id, job] = imports.entries().next().value;
         try {
           const assets = media(job.root);
+          if (!(await originalVideo(job.root, job.src))) continue;
           const info = await assets.inspect(job.src);
           if (info.duration <= 900) {
             const film = {value:{tracks:[{clips:[{src:job.src,id:'import'}]}]}};
@@ -423,6 +425,7 @@ export async function prepareMedia(_, {cwd: root, project}) {
     if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
     if (!film.value) throw Error(film.problems.join(' '));
     const assets = media(root);
+    assets.originals = await originalsOf(root,film);
     const {sources} = await analyze(root,film,assets,await baseFor(root,film,assets));
     const items = [...sources.values()];
     return { lines:[JSON.stringify({videos:items.length, reused:items.filter(s => s.cacheHit).length,
@@ -447,6 +450,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
     if (!film.value) throw Error(film.problems.join('\n'));
     const assets = media(root);
+    assets.originals = await originalsOf(root,film);
     const mode = process.env.CUTFLOW_EDIT_MODE ?? 'standard';
     const fast = !!plan?.recipe || analyzeOnly || process.env.CUTFLOW_DEEPSEEK_EDIT === '1' || plan?.analysis !== undefined;
     if (!plan && !review) {
@@ -463,6 +467,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (plan?.validateOnly !== undefined && typeof plan.validateOnly !== 'boolean') throw Error('validateOnly must be boolean');
     if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'checks', 'analysis', 'reviewed', 'validateOnly'].includes(k)))
       throw Error('Unexpected plan field');
+    const effects = (plan?.tracks ?? []).flatMap(edit => edit.role === 'new-sfx' ? (edit.clips ?? []).map(c=>c.src) : []);
     if (plan) {
       plan = resolveTracks(plan, film.value.tracks);
       if (fast) guardPlan(film, plan, await analyze(root, film, assets, plan.base, undefined, true));
@@ -502,6 +507,9 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (plan?.validateOnly) return { lines: ['Validated without changes', ...report.warnings, JSON.stringify({duration:report.duration, groups:summaries, ranges:report.ranges})] };
     const unchanged = plan && !pending.size && summaries.length === plan.tracks.length;
     const rev = plan && !unchanged ? (await commit(root, film.rev, value, pending)).rev : film.rev;
+    if (plan && !unchanged && effects.length) {
+      await recordRoles(root,effects).catch(()=>lines.push('! Edit saved, sound classification failed.'));
+    }
     if (plan && !unchanged && process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
     lines.push((unchanged ? 'Unchanged ' : plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
     if (summaries.length) lines.push('Caption groups: ' + JSON.stringify(summaries));

@@ -40,6 +40,14 @@
       },
       "about": "the film's format, player and engine, which the editors build on",
       "actions": {
+        "originals": {
+          "title": { "en": "List timeline originals", "zh-CN": "查看当前时间线原片" },
+          "description": "List only the bound timeline's source footage, photos and original recordings.",
+          "effects": "read",
+          "command": "originals",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "server/edit-plan.mjs#listOriginals"
+        },
         "prepare-media": {
           "title": { "en": "Prepare timeline media", "zh-CN": "预处理时间线素材" },
           "description": "Warm local video and audio analysis caches without editing or transcribing.",

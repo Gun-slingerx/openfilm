@@ -84,7 +84,7 @@ interface AppBridge {
   onStudioHover(listener: (reference: Reference | null) => void): () => void;
   /** the skills an empty conversation offers (Studio's, with a cover, not turned off), in their order */
   /** the project's files (Studio's listing), for the @ menu */
-  projectFiles(projectId?: string): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
+  projectFiles(projectId?: string, originalsOnly?: boolean): Promise<{ files: Array<{ path: string; kind: string; size: number }>; pages?: Array<{ path: string; size: number }> }>;
   onSelection(listener: (selection: ReferenceSelection) => void): () => void;
   setChatWidth(width: number, done?: boolean): void;
   setChatOpen(open: boolean): void;

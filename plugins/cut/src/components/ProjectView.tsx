@@ -84,6 +84,7 @@ import { useGroupEditor } from './CaptionGroupEditor';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '../lib/caption-tracks';
+import { mediaLocations } from '../lib/media-location';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, keepCue, isCueClip, withCueBlocks, type KeptCue } from '../lib/caption-blocks';
 
 /** How long a clip graded on the color workbench is on the film, seconds. */
@@ -4116,7 +4117,7 @@ export function ProjectView({ projectId, onProject }: {
     const name = src.split('/').pop()?.toLowerCase();
     return name ? (rawListing?.files ?? []).filter((f) => f.path.split('/').pop()?.toLowerCase() === name && f.path !== src).map((f) => f.path) : [];
   }, [rawListing]);
-  const usedSrcs = React.useMemo(() => blocksRef.current.flatMap((b) => (b.src ? [b.src] : [])), [timelineTracks]);
+  const usedSrcs = React.useMemo(() => [...blocksRef.current.flatMap((b) => (b.src ? [b.src] : [])), ...captionSrcs], [timelineTracks, captionSrcs]);
 
   /* ── media pane actions ── */
   /* media that cannot be found (studio/server/media-reconnect.mjs): asked for when a link leads nowhere or a clip
@@ -5086,6 +5087,19 @@ export function ProjectView({ projectId, onProject }: {
       pickMedia(file);
       if (how?.saved) setPickedSaved(Boolean(file));
       if (how?.from && file) setPickedFrom(how.from);
+    },
+    locateMedia: (sources: readonly string[], index: number) => {
+      const hits = mediaLocations(blocksRef.current, sources);
+      if (!hits.length) return 0;
+      const block = hits[index % hits.length]!;
+      dismissLibraryPreview.current();
+      pickMedia(null);
+      pause();
+      setStageElement(null);
+      onTimelineSelected([block.id]);
+      seek(block.startMs);
+      setFlashRange({ startMs: block.startMs, endMs: block.endMs });
+      return hits.length;
     },
     usedSrcs, onDropClipsForAssets: dropClipsForAssets, litPath: chatPoint?.file ?? null,
     actions: libraryActions, tried: libraryTrial?.id ?? null, templateStatus,

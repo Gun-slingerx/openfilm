@@ -30,6 +30,7 @@ import { Star, Upload } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
+import { mediaListingOf } from '@/lib/workspace-resources';
 import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
@@ -241,6 +242,37 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   ];
   /* what of the library this film has taken: the Library's files in it, the film's files from it (marked both ways) */
   const film = useProjectAssets(projectId, scopedListing);
+  // Keep the full shared listing for playback and cross-document lookups. The
+  // import drawer writes into the current timeline's own assets directory.
+  const raw = frame.rawListing;
+  const timelinePool = React.useMemo(() => {
+    if (!raw?.timelineMedia || !frame.listing) return null;
+    const local = mediaListingOf({ ...raw, files: raw.timelineMedia.captions, pages: [] }, undefined, raw.made);
+    return { ...local, files: [...frame.listing.files, ...local.files], pages: frame.listing.pages };
+  }, [raw, frame.listing]);
+  const timelineOptions = React.useMemo(() => timelinePool ? {
+    verbOf: (path: string) => frame.mediaMade[path]?.verb,
+    owners: raw?.timelineMedia?.owners,
+    shared: raw?.timelineMedia?.shared,
+    hints: raw?.timelineMedia?.hints,
+    reuse: async (path: string, enabled: boolean) => {
+      const result = await fetch('/api/projects/' + encodeURIComponent(projectId) + '/files/reuse', {
+        method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({path,enabled}),
+      });
+      if (!result.ok) throw Error('素材引用失败');
+      await frame.listFiles();
+    },
+    identities: raw?.timelineMedia?.identities,
+    roles: raw?.timelineMedia?.roles,
+    saveRole: async (paths: readonly string[], role: string) => {
+      const result = await fetch('/api/projects/' + encodeURIComponent(projectId) + '/files/roles', {
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({paths,role}),
+      });
+      if (!result.ok) throw Error('素材分类保存失败');
+    },
+    generated: (f: WorkspaceResource) => Boolean(frame.mediaMade[f.path] || film.fromLibrary.has(f.path)
+      || fromLibrary(f.path, frame.libraryIndex?.items ?? null)),
+  } : undefined, [timelinePool, raw, frame.mediaMade, film, frame.libraryIndex, projectId, frame.listFiles]);
   const kindWord = (file: WorkspaceResource) => file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const libraryBadge = (file: WorkspaceResource) => {
     const stars = savedListing.meta[file.path]?.rating ?? 0;
@@ -315,13 +347,15 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     />
   ) : (
     <MediaPool
-      key={mediaScope + (category ?? '')}
+      key={JSON.stringify([projectId, mediaScope, category, Boolean(timelinePool)])}
       projectId={projectId}
-      stateKey={frame.rawListing?.mediaScope ?? projectId}
+      stateKey={projectId}
       pathBase={frame.rawListing?.mediaBase ?? ''}
-      listing={only(kinds, scopedListing)}
+      timeline={timelineOptions}
+      listing={only(kinds, timelinePool ?? scopedListing)}
       sources={mediaSources}
       usedSrcs={library?.usedSrcs}
+      locateMedia={library?.locateMedia}
       selectedPath={asked ?? (library && !library.pickedSaved ? library.pickedPath : null)}
       onSelectFile={pickFile}
       onImport={onImport}

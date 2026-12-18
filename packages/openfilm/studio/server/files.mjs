@@ -198,7 +198,7 @@ export function kindOf(/** @type {string} */ name) {
  * a person made (they keep a `.gitkeep`, so an empty one is shown and kept in history).
  * @param {string} root
  */
-async function localFiles(root) {
+export async function localFiles(root) {
   /** @type {string[]} */
   const made = [];
   /** `added`: when it came into the project (a link: when it was made), for listing the newest last
@@ -279,7 +279,7 @@ export function mediaDocument(outer, root) {
 
 /** Documents contributing assets to this pool, including imports kept in a retired timeline.
  * @param {string} root @param {boolean} wholeProject */
-async function mediaDocuments(root, wholeProject = false) {
+export async function mediaDocuments(root, wholeProject = false) {
   const outer = outerProject(root);
   const own = [{ folder: root, name: basename(root), deleted: false }];
   if (mediaDocument(outer, root) !== root) return own;
@@ -549,6 +549,11 @@ export async function moveFile(root, from, asked) {
   if (existsSync(dst) && !sameEntry(src, dst)) throw new FileError(`${to} is already there`, 409);
   if (dst.startsWith(src + sep)) throw new FileError('a folder cannot go inside itself');
   const media = !link && (await stat(src)).isFile() && ['audio', 'video'].includes(kindOf(fromName));
+  const sourcePath = posix(relative(root, src)), destination = posix(relative(root, dst));
+  const classify = sourcePath.startsWith('assets/') && destination.startsWith('assets/') && sourcePath !== destination;
+  // Read the classification and conversation index before touching the source.
+  const before = classify ? await Promise.all([localFiles(root), mediaDocuments(root),
+    import('./timeline-roles.mjs').then(api => api.mediaRoles(root))]) : null;
   const sidecars = media ? await moveMedia(root, src, dst) : [];
   if (!media && !alias) {
     await mkdir(dirname(dst), { recursive: true });
@@ -563,7 +568,26 @@ export async function moveFile(root, from, asked) {
     if (!alias && !media) await rename(dst, src);
     throw e;
   }
-  const moved = await repoint(root, posix(relative(root, src)), posix(relative(root, dst)));
+  if (before) {
+    const { moveRoles, moveShared, roleState } = await import('./timeline-roles.mjs');
+    const [listing, documents, roles] = before;
+    const changes = [{from: sourcePath, to: destination}, ...sidecars];
+    const renamed = (/** @type {string} */ path) => sidecars.find(m => m.from === path)?.to ?? where(path);
+    await moveRoles(root, listing.files.map(f => ({...f,link:listing.links[f.path]})), renamed, roles);
+    for (const doc of documents) {
+      if (doc.folder === root || doc.deleted || !(await lstat(doc.folder).catch(()=>null))?.isDirectory()) continue;
+      const prefix = posix(relative(doc.folder,root)) + '/';
+      const shared = (await roleState(doc.folder)).shared;
+      const rebase = (/** @type {string} */ path) => path.startsWith(prefix) ? prefix + renamed(path.slice(prefix.length)) : path;
+      if (shared.some((/** @type {string} */ path) => rebase(path) !== path)) await moveShared(doc.folder, rebase);
+      const html = await readFile(join(doc.folder,'film.html'),'utf8').catch(()=> '');
+      for (const change of changes) {
+        if (html.includes(prefix+change.from)) await repoint(doc.folder,prefix+change.from,prefix+change.to);
+      }
+    }
+  }
+  for (const sidecar of sidecars) await repoint(root,sidecar.from,sidecar.to);
+  const moved = await repoint(root, sourcePath, destination);
   const pages = await relinkAfterMove(root, posix(relative(root, src)), posix(relative(root, dst)), sidecars);
   return { path: posix(relative(root, dst)), clips: moved, pages };
 }

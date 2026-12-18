@@ -322,9 +322,14 @@ export function useProjectFrame(projectId: string) {
     warmImport(landed);
     return landed;
   }, [projectApi, t, toast, onBring, warmImport]);
-  const onMove = React.useCallback(async (from: string, to: string) => mediaResult(await fetch(`${projectApi}/files`, {
-    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to }),
-  })), [projectApi]);
+  const onMove = React.useCallback(async (from: string, to: string) => {
+    const result = await mediaResult(await fetch(`${projectApi}/files`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to }),
+    }));
+    // A filesystem notification can arrive before the accompanying role update.
+    if (result === 'ok') await read.listFiles();
+    return result;
+  }, [projectApi, read.listFiles]);
   const onMoveCheck = React.useCallback(async (from: string, to: string) => {
     const res = await fetch(`${projectApi}/files`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, to, check: true }) });
     const body = await res.json().catch(() => ({})) as { unseen?: { file: string; unseen: string[] }[] };

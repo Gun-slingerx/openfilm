@@ -606,9 +606,9 @@ const ready = hello.then((h) => {
   draftRefsInStudio: (references: Reference[]) => command?.({ type: 'draft-references', references }),
   onStudioHover: hover.on,
   /* the project's files, for the @ menu: Studio's own listing (this page is Studio's, so its API is too) */
-  async projectFiles(id = project.get()?.id) {
+  async projectFiles(id = project.get()?.id, originalsOnly = false) {
     if (!id) return { files: [] };
-    try { const response = await fetch(`/api/projects/${encodeURIComponent(id)}/files`, { signal: AbortSignal.timeout(4000) }); return response.ok ? await response.json() : { files: [] }; } catch { return { files: [] }; }
+    try { const response = await fetch(`/api/projects/${encodeURIComponent(id)}/files${originalsOnly ? '/originals' : ''}`, { signal: AbortSignal.timeout(4000) }); return response.ok ? await response.json() : { files: [] }; } catch { return { files: [] }; }
   },
   setChatWidth: (width: number, done?: boolean) => setChatWidth(width, done === true),
   setChatOpen,

@@ -16,6 +16,7 @@ const on = (channel) => (listener) => {
 const invoke = (channel) => (opts) => ipcRenderer.invoke(channel, opts);
 
 contextBridge.exposeInMainWorld('openfilmNative', {
+  workbench: invoke('desktop:workbench'),
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept, ffmpeg and updates as they are */
   hello: () => ipcRenderer.invoke('desktop:hello'),

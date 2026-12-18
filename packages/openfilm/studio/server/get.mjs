@@ -545,6 +545,10 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     /* how each was made, kept with the project (media-made.mjs): a generated file's name says nothing of it */
     const noted = await noteMade(root, { verb, args, paths: Object.keys(spec.options).filter((name) => spec.options[name].path), via: provider.id, by: provider.name,
       model: runModel, files, index: result.index });
+    if (files.length) {
+      const { recordRoles } = await import('./timeline-roles.mjs');
+      await recordRoles(root, files).catch(err => console.warn('Could not classify generated media', err.message));
+    }
     if (noted) made?.(root);
     const receipt = await receiptFor(root, verb, args, result.receipt);
     await result.complete?.();

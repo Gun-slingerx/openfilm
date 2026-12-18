@@ -385,6 +385,9 @@ export async function copyIn(from, files, to, fresh = false) {
  */
 export async function takeSaved(root, path, options = {}) {
   const taken = await takeOnce(root, path, options);
+  const paths = 'path' in taken ? [taken.path] : 'clip' in taken ? [taken.clip.src] : taken.clips.map(c => c.clip.src);
+  const { recordRoles } = await import('./timeline-roles.mjs');
+  await recordRoles(root, paths);
   await creditTaken(root, path);
   return taken;
 }

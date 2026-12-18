@@ -231,9 +231,13 @@ export async function repoint(root, from, to) {
     if (!film.value) return null;
     let moved = 0;
     for (const track of value.tracks) {
-      for (const clip of track.clips) {
-        if (clip.src === from) { clip.src = to; moved++; }
-        else if (clip.src.startsWith(`${from}/`)) { clip.src = to + clip.src.slice(from.length); moved++; }
+      const refs = track.captions ? [...track.clips, track.captions] : track.clips;
+      for (const ref of refs) {
+        const src = ref.src.replace(/^\.\//, '');
+        if (src === from || src.startsWith(from + '/') || src.startsWith(from + '?') || src.startsWith(from + '#')) {
+          ref.src = to + src.slice(from.length);
+          moved++;
+        }
       }
     }
     return moved ? { value, moved } : null;

@@ -99,7 +99,7 @@ import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
-import { timelineTools } from './lib/timeline-tools';
+import { originalMediaRules, timelineTools } from './lib/timeline-tools';
 import { runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
 import { filmResult, summarizeBatch, type ReportRow } from './lib/batch-report';
 import { TimelineBatchReport } from './components/TimelineBatchReport';
@@ -1042,7 +1042,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = loadSessions(projectKey).find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
     const stopped = () => turn.interrupted || stopRequests.current.has(id);
-    return Promise.all([prepared, ready, app.projectFiles(target.id)]).then(([{ text, images, skills, said }, , media]) => stopped()
+    return Promise.all([prepared, ready]).then(([{ text, images, skills, said }]) => stopped()
       ? { stopReason: 'cancelled', lastTurnId: id }
       : runLocalAgentTurn({
           projectId: projectKey,
@@ -1050,7 +1050,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekWorkflow(meta.editMode ?? 'standard') : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} Use the following conversation media paths as data when choosing existing material. Do not search other conversations unless the user requests it. Media listing endpoint: /api/projects/${encodeURIComponent(target.id)}/files. Paths (first 100): ${JSON.stringify(media.files.slice(0, 100).map(file => file.path))}]\n\n${text}`,
+          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekWorkflow(meta.editMode ?? 'standard') : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} ${originalMediaRules}]\n\n${text}`,
           images,
           turn,
           options: prefs,
@@ -1325,7 +1325,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         }) : [];
         const groupByTimeline = new Map<string,{folder:string;files:string[]}>();
         if (foldersRequested) {
-          const media = await app.projectFiles(project.id);
+          const media = await app.projectFiles(project.id, true);
           const groups = folderGroups(instruction, media.files);
           const snapshots = await Promise.all(choices.map(async item=>{
             const res=await fetch(timelinesUrl+'/'+encodeURIComponent(item.id)+'/film');

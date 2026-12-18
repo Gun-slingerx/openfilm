@@ -194,7 +194,7 @@ export async function analyze(root, film, assets, base, scope = process.env.CUTF
     for (const clip of row.clips) {
       const { id, src, time, at, speed, disabled } = clip;
       track.clips.push({ id, src, time, at, speed, disabled });
-      if (kindOf(clip) !== 'video' || disabled || row.hidden) continue;
+      if (kindOf(clip) !== 'video' || disabled || row.hidden || (assets.originals && !assets.originals.has(src))) continue;
       const info = await assets.inspect(src);
       if (!sources.has(src)) {
         const vtt = await transcript(src, assets, info.stamp[1]);
@@ -224,7 +224,7 @@ export async function analyze(root, film, assets, base, scope = process.env.CUTF
   }
   const token = revOf(JSON.stringify([base, versions, guards]));
   if (warm) return {sources,guards,token,lines:[]};
-  const lines = [JSON.stringify({ base, analysis: token, stage: film.value.stage, tracks })];
+  const lines = [JSON.stringify({ base, analysis: token, stage: film.value.stage, tracks, originals: assets.originals ? [...assets.originals] : undefined })];
   let remaining = 16000;
   for (const { zones, sheets, speech, ...s } of sources.values()) {
     const detail = join(folder, revOf(token + s.src) + '.json');

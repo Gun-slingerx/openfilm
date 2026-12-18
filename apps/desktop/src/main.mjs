@@ -10,6 +10,7 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { createWorkbench } from './workbench.mjs';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -1000,6 +1001,24 @@ async function start() {
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
   };
+  const workbench = createWorkbench({
+    dir: DATA, storage: safeStorage, env,
+    confirm: async (message, detail) => (await dialog.showMessageBox(win, {
+      type: 'question', message, detail, buttons: ['取消', '确认'], defaultId: 0, cancelId: 0,
+    })).response === 1,
+    showProject: async path => {
+      if (!existsSync(join(path, 'film.html'))) throw new Error('Missing project');
+      await studioApi('/api/open', 'POST', { path, fallback: 0 });
+      focusWindow();
+    },
+  });
+  tabHandle('desktop:workbench', async (_self, command) => {
+    if (command === 'browser') {
+      await shell.openExternal('https://client.heisedelu.cn/studio');
+      return workbench('status');
+    }
+    return workbench(command);
+  });
   tabHandle('desktop:conversations:list', async (_self, { projectId }) => listConversations(await navigationProject(projectId)));
   tabHandle('desktop:conversations:list-many', async (_self, { projectIds }) => {
     if (!Array.isArray(projectIds) || !projectIds.length) return {};
