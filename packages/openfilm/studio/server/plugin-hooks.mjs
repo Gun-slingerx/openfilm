@@ -181,7 +181,7 @@ export async function watchedByPlugins(home) {
  * What the plugins on add to the project at `root` as its page opens it (their server code's `opened(root, context)`),
  * each object merged into the project's answer in their order. One that fails fails the answer: a page opened without
  * what it needs would show it wrong.
- * @param {string} root @param {{ folder: string }} context @param {string} [home] @returns {Promise<Record<string, unknown>>}
+ * @param {string} root @param {{ folder: string }} context @param {string} [home] @returns {Promise<Record<string, unknown> & { outer?: { id: string, kind?: string } }>}
  */
 export async function openedByPlugins(root, context, home) {
   /** @type {Record<string, unknown>} */

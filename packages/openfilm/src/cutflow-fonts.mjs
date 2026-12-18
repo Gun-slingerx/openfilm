@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { savedRoot } from './locations.mjs';
 
 let cached;
+/** @returns {{ label: string, family: string, file: string, preview: string }[]} */
 export function cutflowFonts() {
   const folder = join(savedRoot(), '剪映字体');
   const manifest = join(folder, 'fonts.json');

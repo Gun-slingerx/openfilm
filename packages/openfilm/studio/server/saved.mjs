@@ -409,7 +409,9 @@ async function creditTaken(root, path) {
   await writeFile(file, `${was ? `${was.replace(/\n*$/, '')}\n` : '# Credits\n\n'}${line}\n`);
 }
 
-/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options */
+/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' }} options
+ * @returns {ReturnType<typeof takeSaved>}
+ */
 async function takeOnce(root, path, options) {
   const builtIn = typeof path === 'string' && path.startsWith(`${BUILT_IN}/`);
   const lib = builtIn ? builtInRoot() : await libraryRoot();

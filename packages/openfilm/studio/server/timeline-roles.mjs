@@ -57,6 +57,7 @@ export async function mediaRoles(root) {
   };
 }
 
+/** @returns {Promise<void>} */
 export function recordRoles(root, paths, role = 'related', manual = false) {
   const local = paths.filter(
     (p) =>
@@ -71,6 +72,7 @@ export function recordRoles(root, paths, role = 'related', manual = false) {
   });
 }
 
+/** @returns {Promise<{ shared: string[], hints: Record<string, string> }>} */
 export async function roleState(root) {
   const record = await metadata(root, 'timeline-roles.json');
   return {

@@ -67,6 +67,7 @@ export async function timelineListing(root) {
   }
   // Shared clips use the same classification as their owning document.
   const { shared, hints } = await roleState(root);
+  /** @type {Record<string, string>} */
   const owners = {};
   const roles = await mediaRoles(root).catch(() => ({}));
   for (const doc of await mediaDocuments(root)) {
@@ -140,11 +141,12 @@ export async function originalMedia(root, active = []) {
       ownerRoles = byOwner.get(owner.folder);
       if (state.shared.includes(src)) {
         if (!indexed.has(owner.folder)) indexed.set(owner.folder, await localFiles(owner.folder));
+        /** @type {Awaited<ReturnType<typeof localFiles>>} */
         const listing = indexed.get(owner.folder);
         const file = listing.files.find((f) => f.path === key);
         if (!file || listing.links[key]?.missing) continue;
         if (
-          (ownerRoles[key] ?? roleOf({ ...file, name: key.split('/').pop(), link: listing.links[key] }, false)) ===
+          (ownerRoles[key] ?? roleOf({ ...file, name: /** @type {string} */ (key.split('/').pop()), link: listing.links[key] }, false)) ===
           'original'
         ) {
           originals.set(path, { ...file, path });
