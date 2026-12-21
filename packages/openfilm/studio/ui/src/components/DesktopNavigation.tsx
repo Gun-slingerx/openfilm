@@ -441,9 +441,9 @@ export function ProjectNavigator({ projectId: documentId, onDismiss, page, onPag
           const list = chats.list(id);
           const all = list?.sessions ?? [];
           const listed = all.filter(session => !session.archived && !session.pinned);
-          /* A draft is listed while it is shown. A project without any conversations has its own entry for starting one. */
+          /* Only list a real draft. The project + button starts a conversation. */
           const draft = current && !page && list?.current && !all.some(session => session.id === list.current) ? list.current
-            : list && !all.some(session => !session.archived) ? NEW_CHAT : null;
+            : null;
           const childrenId = `${treeId}-${encodeURIComponent(id)}`;
           const FolderIcon = isExpanded ? FolderOpen : Folder;
           const items: ContextMenuEntry[] = [

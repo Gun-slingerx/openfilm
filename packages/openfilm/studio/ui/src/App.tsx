@@ -59,6 +59,7 @@ export function App() {
         await switchConversationDocument({
           current, isCurrent,
           resolve: async () => {
+            if (!request.conversation && !request.timeline) return request.owner;
             const { project } = await pluginApi('film').post<{ project: { id: string } }>(
               `projects/${encodeURIComponent(current)}/${request.timeline ? `timelines/${encodeURIComponent(request.timeline)}/open` : 'conversation-document'}`, { conversation: request.conversation });
             if (location.pathname !== `/projects/${current}`) throw new Error('编辑文档已切换，请重新选择对话');

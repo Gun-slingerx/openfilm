@@ -194,3 +194,19 @@ test('sound ownership is recorded on apply only, within the target', async (t) =
   assert.equal((await timelineListing(root)).timelineMedia.roles[sound], 'related');
   assert.ok(!(await originalMedia(root)).sources.has(sound));
 });
+
+test('title overlays stay above footage and cannot artificially extend the edit', async (t) => {
+  const { root, file, plan, apply } = await fixture(t);
+  await writeFile(file('title.html'), '<div>标题</div>');
+  const before = await readFile(file('film.html'), 'utf8');
+  plan.titles = [{ src: 'title.html', at: 2, time: [0, 2] }];
+  const invalid = await apply({ plan });
+  assert.equal(invalid.ok, false);
+  assert.equal(await readFile(file('film.html'), 'utf8'), before);
+  plan.titles[0].at = 0;
+  const result = await apply({ plan });
+  assert.notEqual(result.ok, false, result.lines.join('\n'));
+  const { value } = await readProjectFilm(root);
+  assert.equal(value.tracks[1].clips[0].src, 'title.html');
+  assert.equal(value.tracks[2].clips[0].src, 'a.mp4');
+});

@@ -11,7 +11,7 @@ import { writeModelLog } from './chat-store.mjs';
 const { agent, sessionId, cwd, turnId, from, to, env, agentLog } = workerData;
 try {
   const found = agentRecordCalls({ agent, sessionId, cwd, from, to, env, log: agentLog });
-  if (found?.calls.length) writeModelLog(cwd, turnId, compactCalls(found.calls));
+  if (found?.calls.length) writeModelLog(cwd, turnId, [...(workerData.prefixCalls ?? []), ...compactCalls(found.calls)]);
   parentPort?.postMessage({ ok: true });
 } catch (e) {
   parentPort?.postMessage({ error: e instanceof Error ? e.message : String(e) });

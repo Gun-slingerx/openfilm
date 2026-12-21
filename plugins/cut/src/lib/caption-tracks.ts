@@ -10,7 +10,7 @@ import * as React from 'react';
 import { readVtt, withIds, writeVtt, type Vtt } from '@openfilm/film/page';
 import type { OutsideStep } from '../editor/use-film';
 
-type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
+type Entry = { pendingRead?: symbol; vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -32,11 +32,17 @@ async function load(projectId: string, src: string): Promise<void> {
   const key = keyOf(projectId, src);
   const entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
   entries.set(key, entry);
+  const request = Symbol();
+  entry.pendingRead = request;
   const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`).catch(() => null);
   const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
+  // A newer refresh or completed save supersedes this read. Keep the revision
+  // identity for identical content so an in-progress draft remains valid.
+  if (entry.pendingRead !== request) return;
+  entry.pendingRead = undefined;
   if (res?.ok && typeof body.text === 'string') {
+    if (entry.text !== body.text) entry.vtt = withIds(readVtt(body.text));
     entry.text = body.text;
-    entry.vtt = withIds(readVtt(body.text));
     entry.error = null;
   } else {
     /* not there yet (a new track's file on its way), or not readable: an empty track */
@@ -60,7 +66,7 @@ async function put(projectId: string, src: string, text: string): Promise<string
   const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text }) }).catch(() => null);
   if (!res?.ok) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'could not write the captions';
   const entry = entries.get(keyOf(projectId, src));
-  if (entry) { entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
+  if (entry) { entry.pendingRead = undefined; entry.loading = null; entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
   tell();
   written?.();
   return null;

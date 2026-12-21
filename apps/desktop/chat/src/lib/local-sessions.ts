@@ -12,7 +12,7 @@ export function loadSessions(project: string): ProjectSessionItem[] {
 }
 
 export function saveSessions(project: string, sessions: ProjectSessionItem[]): void {
-  setChatSessions(project, sessions.slice(0, MAX));
+  setChatSessions(project, sessions.filter((s, i) => i < MAX || s.id.startsWith('order-')));
 }
 
 export function newSession(): ProjectSessionItem {

@@ -33,6 +33,7 @@ interface Native {
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
     open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+    onDelivery(listener: Listener<{path: string; session: unknown}>): Stop;
     onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
@@ -202,6 +203,7 @@ function selectConversation(request: {projectId: string; sessionId: string | nul
   if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message);
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
 }
+native.conversations.onDelivery(detail => window.dispatchEvent(new CustomEvent('openfilm:delivery-session', { detail })));
 native.conversations.onSelect(selectConversation);
 /* the chat's conversations, for this page's sidebar, and told to the app for the other tabs' (only when they change) */
 let publishedChats: { projectId: string; told: string } | null = null;

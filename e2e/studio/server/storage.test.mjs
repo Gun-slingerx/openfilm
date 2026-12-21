@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject } from '../../../packages/openfilm/studio/server/projects.mjs';
@@ -136,4 +136,80 @@ test('the copies of footage no one used for a month are swept in every listed pr
   }
   assert.equal(existsSync(join(fresh.root, '.openfilm/cache/seek/0123456789ab.mp4')), true);
   assert.equal(await sweepProjectCopies({ force: true }), 0);
+});
+
+test('timeline cache cleanup counts undo links once and protects recovery data and symlink targets', async () => {
+  const {path:root} = await createProject('Nested');
+  const tl = join(root,'timelines/tl-a');
+  put(tl,'assets/raw.mp4',1234);
+  put(tl,'.openfilm/cache/turn-files/record',13);
+  linkSync(join(tl,'assets/raw.mp4'),join(tl,'.openfilm/cache/turn-files/raw.mp4'));
+  put(tl,'.openfilm/cache/look/a.jpg',200);
+  put(tl,'.openfilm/history/media/blob',350);
+  put(tl,'.openfilm/logs/images/a.png',40);
+  put(tl,'.caption-new-work/venv/bin/python',60);
+  symlinkSync(join(tl,'assets'),join(tl,'.openfilm/cache/frames'));
+  symlinkSync(tl,join(root,'timelines/tl-link'));
+  const u = await projectUsage(root);
+  assert.equal(u.media,1234);
+  assert.equal(u.undo,13);
+  assert.equal(u.deduplicated,1234);
+  assert.equal(u.temporary,60);
+  assert.equal(u.clearable,200);
+  assert.equal(await clearProjectCache(root,{active:async()=>true}),0);
+  assert.equal(await clearProjectCache(root,{preview:true}),200);
+  assert.equal(await clearProjectCache(root),200);
+  for (const path of ['assets/raw.mp4','.openfilm/cache/turn-files/raw.mp4','.openfilm/history/media/blob','.openfilm/logs/images/a.png','.caption-new-work/venv/bin/python']) assert.ok(existsSync(join(tl,path)));
+});
+
+test('expired cleanup respects deleted scopes, newer writes and protected data', async () => {
+  const {path:root} = await createProject('Expiry');
+  writeFileSync(join(root,'.openfilm/timelines.json'), JSON.stringify({timelines:[{id:'tl-b',deleted:true}]}));
+  for (const id of ['tl-a','tl-b']) {
+    put(root,'timelines/'+id+'/.openfilm/cache/frames/a',400);
+    put(root,'timelines/'+id+'/.openfilm/cache/look/a',100);
+    put(root,'timelines/'+id+'/.openfilm/cache/turn-files/x',500);
+  }
+  const future = days => ({expiredOnly:true,now:Date.now()+days*86400000});
+  assert.equal((await projectUsage(root)).deletedCount,1);
+  assert.equal(await clearProjectCache(root,future(2)),0);
+  assert.equal(await clearProjectCache(root,future(4)),200);
+  assert.equal(await clearProjectCache(root,future(8)),400);
+  assert.ok(existsSync(join(root,'timelines/tl-a/.openfilm/cache/frames/a')));
+  assert.equal(await clearProjectCache(root,future(31)),400);
+  assert.equal((await projectUsage(root)).undo,1000);
+});
+
+test('storage API previews, rejects cleanup during a timeline task, and persists opt-in',async()=>{
+  const {startStudio} = await import('../../../packages/openfilm/studio/server/server.mjs');
+  const {path:root} = await createProject('Protected');
+  const tl = join(root,'timelines/tl-x');
+  put(tl,'.openfilm/cache/frames/p.png',111);
+  let working = [tl];
+  const studio = await startStudio({port:0,working:()=>working,openBrowser:()=>{}});
+  try {
+    const post = (action,body={}) => fetch(studio.origin+'/api/storage/'+action,{method:'POST',headers:{'x-studio-key':studio.key,'content-type':'application/json'},body:JSON.stringify(body)});
+    assert.equal((await post('clear')).status,409);
+    working=[];
+    assert.equal((await (await post('preview')).json()).freed,111);
+    assert.equal((await (await post('policy',{enabled:true})).json()).autoClean,true);
+    assert.equal((await (await post('clear',{expiredOnly:true})).json()).freed,0);
+    assert.equal((await (await post('clear')).json()).freed,111);
+    assert.equal((await (await post('policy',{enabled:false})).json()).autoClean,false);
+  } finally { await studio.close(); }
+});
+
+test('scheduled timeline cleanup is opt-in and cannot run while busy',async()=>{
+  const {setSharedPref} = await import('../../../packages/openfilm/src/locations.mjs');
+  const {path:root} = await createProject('Scheduled');
+  const path = 'timelines/tl-a/.openfilm/cache/look/review.jpg';
+  put(root,path,2048);
+  const future={force:true,now:Date.now()+4*86400000};
+  await sweepProjectCopies(future);
+  assert.ok(existsSync(join(root,path)));
+  setSharedPref('storageAutoClean',true);
+  await sweepProjectCopies({...future,active:async()=>true});
+  assert.ok(existsSync(join(root,path)));
+  await sweepProjectCopies({...future,active:async()=>false});
+  assert.equal(existsSync(join(root,path)),false);
 });

@@ -8,7 +8,7 @@ import { originalMedia, originalVideo, recordRoles } from 'openfilm/kernel/serve
 import { outerProject } from 'openfilm/kernel/project-folder';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { readVtt, writeVtt } from 'openfilm/kernel/webvtt';
-import { kindOf, readFilm, srcHref } from '../lib/film-doc.mjs';
+import { filmHtml, readFilmFile, kindOf, readFilm, srcHref } from '../lib/film-doc.mjs';
 import { groupPresets, readGroups, writeGroups } from '../lib/caption-groups.mjs';
 import { SPEECH_NOTE, CLIPS_NOTE } from '../lib/captions.mjs';
 import { EMPTY_FILM, changeProjectFilm, readProjectFilm, revOf } from './film.mjs';
@@ -17,6 +17,50 @@ import { expandRecipe, recipeGuide } from './speech-recipe.mjs';
 import { autoGroups, sourceWords } from './auto-caption-groups.mjs';
 import { analyze, guardPlan } from './media-analysis.mjs';
 import { resolveTracks, captionChecks, syncChecks } from './edit-checks.mjs';
+
+import { inspectLocal, spliceLocal } from './local-edit.mjs';
+
+export async function inspectEdit(_, { cwd: root, project }) {
+  if (!root || project !== root) throw Error('Run in the target timeline folder');
+  const film = await readProjectFilm(root),
+    assets = media(root);
+  if (!film.value) throw Error('Missing timeline');
+  const state = await inspectLocal(film.value, assets, await baseFor(root, film, assets));
+  return { lines: [JSON.stringify({ ...state, gaps: state.gaps.map(({ words, ...g }) => g) })] };
+}
+
+async function localEdit(root, film, assets, plan) {
+  const { base, local, validateOnly = false, analysis, reviewed, ...extra } = plan;
+  if (Object.keys(extra).length || typeof validateOnly !== 'boolean')
+    throw Error('Use base, local and optional validateOnly only; removal also needs analysis and optional reviewed.');
+  const { value, pending, delta, pos, counts } = await spliceLocal(structuredClone(film.value), assets, base, local);
+  if (delta < 0) {
+    const tracks = value.tracks.map(({ clips }, index) => ({ index, clips }));
+    guardPlan(film, { analysis, reviewed, tracks }, await analyze(root, film, assets, base, undefined, true));
+  }
+  const errors = [...readFilm(value).problems];
+  syncChecks(film.value, value, errors);
+  const report = await inspectPlan(value, pending, assets, [], errors, true);
+  if (errors.length) throw Error(errors.join('\n'));
+  const result = {
+    action: local.action,
+    at: pos,
+    delta,
+    duration: report.duration,
+    ...counts,
+    warnings: report.warnings,
+  };
+  if (validateOnly) return { lines: ['Validated without changes', JSON.stringify(result)] };
+  for (const [src, info] of assets.files) {
+    const now = await stat(assets.path(src));
+    if (now.size !== info.stamp[0] || now.mtimeMs !== info.stamp[1])
+      throw Error('Media changed. Refresh inspect-edit.');
+  }
+  if ((await baseFor(root, film, assets)) !== base) throw Error('Caption changed. Refresh inspect-edit.');
+  const { rev } = await commit(root, film.rev, value, pending);
+  if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
+  return { lines: ['Applied ' + rev, JSON.stringify(result)] };
+}
 
 const run = promisify(execFile);
 const round = (t) => Math.round(t * 1000) / 1000;
@@ -251,6 +295,15 @@ async function compile(film, plan, assets, errors) {
       summaries.push({ track: value.tracks.indexOf(row), groups: selected });
     }
   }
+  // Page overlays always sit above footage, even when captions are added in the same edit.
+  if (plan.titles !== undefined) {
+    if (!Array.isArray(plan.titles) || !plan.titles.length || plan.titles.some(c =>
+      !c || kindOf(c) !== 'page' || !Number.isFinite(c.at) || c.at < 0 || !Array.isArray(c.time) ||
+      c.time.length !== 2 || c.time[0] !== 0 || !Number.isFinite(c.time[1]) || !(c.time[1] > 0))) throw Error('Expected timed title pages');
+    const main = value.tracks.findIndex(row => row.clips.some(c => kindOf(c) === 'video'));
+    if (main < 0) throw Error('Titles require video');
+    value.tracks.splice(main, 0, { clips: structuredClone(plan.titles) });
+  }
   const { problems } = readFilm(value);
   errors.push(...problems);
   return { value, pending, summaries };
@@ -269,7 +322,7 @@ export function windows(points, duration) {
 }
 
 async function inspectPlan(value, pending, assets, checks, errors, verify) {
-  let duration = 0,
+  let duration = 0, pictureEnd = 0,
     audio = 0;
   const warnings = [],
     cues = [],
@@ -300,6 +353,7 @@ async function inspectPlan(value, pending, assets, checks, errors, verify) {
           until = at + (end - start) / (clip.speed ?? 1);
         if (at < previous - 0.001) errors.push('Track ' + i + ' overlap at ' + at);
         if (kind === 'video') {
+          pictureEnd = Math.max(pictureEnd, until);
           if (at > previous + 0.04 && previous) {
             warnings.push('Track ' + i + ' gap ' + round(previous) + '–' + at);
             risks.push(previous, at);
@@ -338,7 +392,7 @@ async function inspectPlan(value, pending, assets, checks, errors, verify) {
     throw Error('Expected up to 6 check times within ' + duration + 's');
   const points = [...checks, ...risks].slice(0, 8);
   if (!points.length) points.push(cuts[0] ?? cues[0]?.[0]?.start ?? duration / 2);
-  return { warnings, ranges: windows(points, duration), duration: round(duration) };
+  return { warnings, pictureEnd:round(pictureEnd), ranges: windows(points, duration), duration: round(duration) };
 }
 
 async function commit(root, base, value, pending) {
@@ -425,7 +479,7 @@ export async function prepareMedia(_, {cwd: root, project}) {
     if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
     if (!film.value) throw Error(film.problems.join(' '));
     const assets = media(root);
-    assets.originals = await originalsOf(root,film);
+    if(!plan?.local) assets.originals = await originalsOf(root,film);
     const {sources} = await analyze(root,film,assets,await baseFor(root,film,assets));
     const items = [...sources.values()];
     return { lines:[JSON.stringify({videos:items.length, reused:items.filter(s => s.cacheHit).length,
@@ -450,7 +504,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (!film.value && !film.text.trim()) film.value = structuredClone(EMPTY_FILM);
     if (!film.value) throw Error(film.problems.join('\n'));
     const assets = media(root);
-    assets.originals = await originalsOf(root,film);
+    if(!plan?.local) assets.originals = await originalsOf(root,film);
     const mode = process.env.CUTFLOW_EDIT_MODE ?? 'standard';
     const fast = !!plan?.recipe || analyzeOnly || process.env.CUTFLOW_DEEPSEEK_EDIT === '1' || plan?.analysis !== undefined;
     if (!plan && !review) {
@@ -461,11 +515,18 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (plan && !plan.validateOnly && process.env.CUTFLOW_EDIT_LIMIT === '1')
       throw Error('Repair budget exhausted on this timeline. Stop editing, report unresolved checks and continue to next target.');
     if (plan && review) throw Error('Supply plan or review separately');
-    if (plan && (await baseFor(root, film, assets)) !== plan.base) throw Error('Stale base. Refresh edit-plan.');
+    if (plan && (await baseFor(root, film, assets)) !== plan.base) throw Error(plan.local ? 'Stale base. Refresh inspect-edit.' : 'Stale base. Refresh edit-plan.');
     const errors = [];
+    if (plan?.local) {
+      if (Number(process.env.CUTFLOW_LOCAL_FAILURES) >= 2) throw Error('Two local attempts failed. Stop and report the conflict, do not rebuild the timeline.');
+      if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_OUTCOME = 'local-failed';
+      const result = await localEdit(root, film, assets, plan);
+      if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_OUTCOME = plan.validateOnly ? 'validated' : 'applied';
+      return result;
+    }
     if (plan?.recipe !== undefined) plan = await expandRecipe(plan, film.value.tracks, assets, sequence, mode);
     if (plan?.validateOnly !== undefined && typeof plan.validateOnly !== 'boolean') throw Error('validateOnly must be boolean');
-    if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'checks', 'analysis', 'reviewed', 'validateOnly'].includes(k)))
+    if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'titles', 'checks', 'analysis', 'reviewed', 'validateOnly'].includes(k)))
       throw Error('Unexpected plan field');
     const effects = (plan?.tracks ?? []).flatMap(edit => edit.role === 'new-sfx' ? (edit.clips ?? []).map(c=>c.src) : []);
     if (plan) {
@@ -474,6 +535,10 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     }
     const { value, pending, summaries = [] } = plan ? await compile(film, plan, assets, errors) : { value: film.value, pending: new Map() };
     if (errors.length) return { ok: false, lines: ['Not applied', ...errors] };
+    if (plan) {
+      const parsed = readFilmFile(filmHtml(value, film.text));
+      if (!parsed.value || parsed.problems.length) throw Error('Preflight film.html: ' + parsed.problems.join(' '));
+    }
     if (fast && plan) syncChecks(film.value, value, errors);
     const limit = mode === 'fast' ? 1 : mode === 'detailed' ? 6 : 3;
     const report = await inspectPlan(value, pending, assets, review ?? plan?.checks ?? [], errors, fast);
@@ -504,8 +569,9 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
         const now = await stat(assets.path(src));
         if (info.stamp[0] !== now.size || info.stamp[1] !== now.mtimeMs) throw Error('Media changed. Refresh analyze-media.');
       }
+    if (plan?.titles?.some(c => round(c.at + c.time[1]) > report.pictureEnd)) throw Error('Title exceeds picture duration');
     if (plan?.validateOnly) return { lines: ['Validated without changes', ...report.warnings, JSON.stringify({duration:report.duration, groups:summaries, ranges:report.ranges})] };
-    const unchanged = plan && !pending.size && summaries.length === plan.tracks.length;
+    const unchanged = plan && !plan.titles && !pending.size && summaries.length === plan.tracks.length;
     const rev = plan && !unchanged ? (await commit(root, film.rev, value, pending)).rev : film.rev;
     if (plan && !unchanged && effects.length) {
       await recordRoles(root,effects).catch(()=>lines.push('! Edit saved, sound classification failed.'));
@@ -513,7 +579,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (plan && !unchanged && process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
     lines.push((unchanged ? 'Unchanged ' : plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
     if (summaries.length) lines.push('Caption groups: ' + JSON.stringify(summaries));
-    if (fast && plan) {
+    if (fast && plan && !plan.titles) {
       try {
         const current = await readProjectFilm(root);
         if (current.rev !== rev) throw Error('Timeline changed');

@@ -64,6 +64,14 @@
           "input": { "type": "object", "properties": {}, "additionalProperties": false },
           "run": "server/edit-plan.mjs#analyzeMedia"
         },
+        "inspect-edit": {
+          "title": { "en": "Inspect editable gaps", "zh-CN": "检查成片剪辑缺口" },
+          "description": "Read bound timeline revision, tracks and recoverable gaps with transcript snippets for local edit-plan.",
+          "effects": "read",
+          "command": "inspect-edit",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "server/edit-plan.mjs#inspectEdit"
+        },
         "edit-plan": {
           "title": { "en": "Apply a timeline plan", "zh-CN": "应用剪辑方案" },
           "description": "From the target timeline folder, run without options for tracks, sources, transcript timing and instructions. Submit one --plan JSON object with base, tracks and checks. --review JSON checks selected seconds without editing.",

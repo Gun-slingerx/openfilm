@@ -129,3 +129,15 @@ test('film seek lays out staged parts once and never renders the fallback twice'
     await s.close();
   }
 });
+
+test('WebVTT 02.280 accepts an element at 2.28 and diagnoses exclusive end', () => {
+  const vtt = readVtt('WEBVTT\n\nc2\n00:00:02.280 --> 00:00:03.280\n这个加高软管\n');
+  const spec = { id: 'c2', preset: 'tag', elements: [
+    { role: 'tag', text: '这个', at: 2.28 },
+    { role: 'text', text: '加高软管', at: 2.48 },
+  ] };
+  writeGroups(vtt, [spec], true);
+  assert.equal(readGroups(vtt).get(vtt.cues[0]).elements[0].offset, 0);
+  spec.elements[1].at = 3.28;
+  assert.throws(() => writeGroups(vtt, [spec], true), /c2.*elements\[1\].at.*endExclusive/);
+});

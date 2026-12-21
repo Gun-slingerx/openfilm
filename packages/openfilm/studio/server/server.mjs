@@ -92,7 +92,7 @@ import { localModelsRoute } from './local-models.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
 import { createAsks, getRoute, subtitleTranscriber, subtitleTranslator } from './get.mjs';
-import { chosenFolder, locations, savedRoot, sharedPref } from '../../src/locations.mjs';
+import { chosenFolder, locations, savedRoot, sharedPref, setSharedPref } from '../../src/locations.mjs';
 import { doctor } from '../../src/doctor.mjs';
 import { recentProblems } from '../../src/problems.mjs';
 import { exportDiagnostics } from './diagnostics.mjs';
@@ -234,7 +234,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** @type {NodeJS.Timeout | null} */
   let sweepCopies = null;
   const sweepCopiesIn = (/** @type {number} */ ms) => {
-    sweepCopies = setTimeout(() => { void sweepProjectCopies().catch(() => {}).finally(() => { if (sweepCopies) sweepCopiesIn(6 * 3600_000); }); }, ms);
+    sweepCopies = setTimeout(() => { void sweepProjectCopies({active: storageBusy}).catch(() => {}).finally(() => { if (sweepCopies) sweepCopiesIn(6 * 3600_000); }); }, ms);
     sweepCopies.unref();
   };
   if (indexMedia) sweepCopiesIn(5 * 60_000);
@@ -258,6 +258,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** the update run from the top bar: `{ status: 'updating' | 'failed', version, error? }` (see /api/update) */
   let updating = /** @type {{ status: 'updating' | 'failed', version: string, error?: string } | null} */ (null);
   /** whether an app's agent is working in the project at `path` now */
+  const storageBusy = async () => making > 0 || working().length > 0 || Boolean(await busyInPlugins());
   const agentIn = (/** @type {string} */ path) => working().some((folder) => resolve(folder) === resolve(path));
   /* the person's edits kept over an agent's writes, the texts a merge read and wrote kept aside in the history */
   /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files changed with it. */
@@ -828,15 +829,26 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        (`id`) or every project's, and says how much came back. What a render reads back is left in a project where
        an export or an agent is at work */
     if (parts[0] === 'storage' && parts.length === 1 && req.method === 'GET') return json(res, 200, await storage());
-    if (parts[0] === 'storage' && parts[1] === 'clear' && parts.length === 2 && req.method === 'POST') {
-      const { id } = /** @type {{ id?: unknown }} */ (await readJson(req));
-      const listed = (await listProjects()).filter((p) => !p.missing && (id == null || p.id === id));
-      let freed = 0;
-      for (const p of listed) {
-        const busy = agentIn(p.path) || Boolean(await busyInPlugins(p.id));
-        freed += await clearProjectCache(p.path, { busy });
+    if (parts[0] === 'storage' && parts.length === 2 && req.method === 'POST') {
+      if (parts[1] === 'policy') {
+        const { enabled } = /** @type {{enabled?:unknown}} */ (await readJson(req));
+        if (typeof enabled !== 'boolean') return json(res,400,{error:'Invalid policy'});
+        setSharedPref('storageAutoClean',enabled);
+        return json(res,200,await storage({fresh:true}));
       }
-      return json(res, 200, { freed, ...await storage({ fresh: true }) });
+      if (parts[1] === 'clear' || parts[1] === 'preview') {
+        const { id, expiredOnly } = /** @type {{id?: unknown,expiredOnly?:unknown}} */ (await readJson(req));
+        if (expiredOnly != null && typeof expiredOnly !== 'boolean') return json(res,400,{error:'Invalid mode'});
+        if (await storageBusy()) return json(res,409,{error:'Project busy'});
+        const listed = (await listProjects()).filter(p => !p.missing && (id == null || p.id === id));
+        let freed = 0;
+        const preview = parts[1] === 'preview';
+        for (const p of listed) {
+          const active = async () => await storageBusy() || Boolean(await busyInPlugins(p.id));
+          freed += await clearProjectCache(p.path, {active,preview,expiredOnly:expiredOnly === true});
+        }
+        return json(res,200,preview ? {freed} : {freed,...await storage({fresh:true})});
+      }
     }
     /* OpenFilm's plugins (src/plugins.mjs): each with whether it is on; one turned on or off (PUT plugins/:id { on }),
        answered with them all. 409 for one not made yet */

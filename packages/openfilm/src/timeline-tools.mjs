@@ -39,17 +39,19 @@ export async function routeTimeline(args, run) {
     return 0;
   }
   if (explicit && (!binding || !action)) throw new Error('openfilm --binding HANDLE COMMAND');
-  const { cwd, lease, mode, scope, limit } = await call({ action: 'acquire', pid: process.pid, command:action });
+  const { cwd, lease, mode, scope, limit, localFailures } = await call({ action: 'acquire', pid: process.pid, command:action });
   if (mode) {
     process.env.CUTFLOW_SCAN_SCOPE = scope;
     process.env.CUTFLOW_EDIT_MODE = mode;
     process.env.CUTFLOW_EDIT_LIMIT = limit ? '1' : '0';
+    process.env.CUTFLOW_LOCAL_FAILURES = String(localFailures ?? 0);
+    delete process.env.CUTFLOW_PLAN_OUTCOME;
     delete process.env.CUTFLOW_PLAN_APPLIED;
   }
   try {
     process.chdir(cwd);
     return await run();
   } finally {
-    await call({ action: 'release', lease, applied:process.env.CUTFLOW_PLAN_APPLIED === '1' }).catch(() => {});
+    await call({ action: 'release', lease, outcome:process.env.CUTFLOW_PLAN_OUTCOME, applied:process.env.CUTFLOW_PLAN_APPLIED === '1' }).catch(() => {});
   }
 }

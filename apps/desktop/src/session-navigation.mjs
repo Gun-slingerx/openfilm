@@ -18,3 +18,10 @@ export function navigationSessions(sessions, current, live = {}) {
     })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)),
   };
 }
+
+/** Empty selection means the welcome screen, never a new persistent conversation.
+ * @param {Array<{id:string, archived?:boolean}>} list @param {string|null} last @param {string} [removed] */
+export function visibleSession(list, last, removed) {
+  const visible = list.filter(s => s.id !== removed && !s.archived);
+  return visible.find(s => s.id === last)?.id ?? visible[0]?.id ?? '';
+}

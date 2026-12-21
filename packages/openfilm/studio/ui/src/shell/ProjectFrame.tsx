@@ -554,18 +554,23 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
-            <div style={{ display: 'contents' }} inert={switching.busy}><TopBar frame={state} /></div>
-            <div style={editorDisplay} inert={picking || state.editorHidden || covered || switching.busy}>
+            <div style={{ display: 'contents' }} inert={switching.busy && !switching.empty}><TopBar frame={state} /></div>
+            {switching.empty && !covered && <div style={{ gridArea: 'main' }} className="flex flex-col items-center justify-center gap-4 bg-[var(--bg-app)]">
+              <p>欢迎使用 CutFlow</p>
+              <button type="button" className="rounded-lg border border-[var(--border)] px-4 py-2 hover:bg-[var(--bg-hover)]"
+                onClick={() => window.dispatchEvent(new Event('openfilm:create-conversation'))}>＋ 新建对话</button>
+            </div>}
+            <div style={switching.empty ? { display: 'none' } : editorDisplay} inert={picking || state.editorHidden || covered || switching.busy}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}
               <InPanesPlace frame={state} />
             </div>
           </div>
         </div>
-        {switching.busy && <div role="status" className="absolute right-4 top-16 z-[10060] rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-sm text-[var(--text-muted)] shadow-lg">
+        {switching.busy && !switching.empty && <div role="status" className="absolute right-4 top-16 z-[10060] rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-sm text-[var(--text-muted)] shadow-lg">
           {switching.error ? '工作台未能切换，请重新选择对话重试。编辑内容已保留。' : '正在加载所选对话的工作台…'}
         </div>}
         <div style={{ display: 'contents' }} inert={switching.busy}>
-        {picking && <div style={editorDisplay}><NewWorkbenchPage frame={state} /></div>}
+        {picking && !switching.empty && <div style={editorDisplay}><NewWorkbenchPage frame={state} /></div>}
         <div ref={slotRefs.over} style={editorDisplay} />
         <PageWindows frame={state} />
         <LibraryPlace frame={state} />

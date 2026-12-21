@@ -13,6 +13,7 @@
  */
 import React from 'react';
 import { CaptionTemplateLibrary, type CaptionTrial } from './CaptionTemplateLibrary';
+import { CaptionTextFields } from './CaptionTextFields';
 import { GroupPanel, type GroupEditor } from './CaptionGroupEditor';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Languages, Loader2, Plus, RotateCcw, Scissors, Search, Trash2, Underline, X } from 'lucide-react';
 import { CAPTION_DEFAULTS, captionLookSet, cuePlain, cueRule, inheritedCueRule, cueSettings, FILM_SUBTITLE_LANGUAGES, FILM_SUBTITLE_LOOKS, fromInspector, LOOK_VARS, lookDecls, PLAIN, removeCues, setCueRule, setCueSettings, setCueText, TEXT_DEFAULTS, textVars, textWords, toInspector, varsOf, withSettings, WORDS_AT, type Vtt } from '@openfilm/film/page';
@@ -120,15 +121,18 @@ export function CaptionInspector({ editor, library, setLibrary, trial, sound, pr
   }, [vtt, sel, scope, ids]);
   if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[11.5px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.pickHint')}</p></InspectorPanel>;
 
+  const textFields = editor && !editor.setup && !editor.locked
+    ? <CaptionTextFields key={editor.key+JSON.stringify([editor.cue.text,editor.group?.elements.map(e=>e.text)])} editor={editor}/>
+    : null;
   if (library) return (
-    <InspectorPanel title="组合字幕模板库" width={width} onClose={onClose} tabs={tabs} tab="templates" onTab={setTab}>
+    <InspectorPanel title="组合字幕模板库" width={width} onClose={onClose} tabs={tabs} tab="templates" onTab={setTab} pinned={textFields}>
       {editor ? <CaptionTemplateLibrary key={editor.key} editor={editor} trial={trial} close={() => setLibrary(false)} />
         : <p className="mt-4 text-xs text-[var(--text-muted)]">请选中一条字幕，再试用组合模板。</p>}
     </InspectorPanel>
   );
   if (editor && sound && (editor.group || editor.setup || editor.locked))
     return <InspectorPanel title="组合字幕" width={width} onClose={onClose}
-      tabs={editor.setup ? undefined : tabs} tab={editor.group ? groupTab : tab} onTab={setTab}>
+      tabs={editor.setup ? undefined : tabs} tab={editor.group ? groupTab : tab} onTab={setTab} pinned={textFields}>
       <GroupPanel key={editor.key} editor={editor} sound={sound} tab={groupTab}/>
     </InspectorPanel>;
   /**
@@ -222,8 +226,6 @@ export function CaptionInspector({ editor, library, setLibrary, trial, sound, pr
 
   const basic = (
     <div data-caption-basic="" className="flex flex-col gap-2.5">
-      <Words key={`${sel.src}:${ids.join(',')}`} text={ids.length === 1 && first ? cuePlain(first.text) : ''} many={ids.length > 1 ? ids.length : 0}
-        onEdit={(words) => { if (ids.length === 1) void write(setCueText(vtt, ids[0]!, words), 'plugin.cut.captionTrack.stepText'); }} />
       <Line label={t('plugin.cut.textInspector.font')}>
         <FontFamilyPicker label={t('plugin.cut.textInspector.font')} value={family} sample={first ? cuePlain(first.text) : 'Aa'}
           onPreview={() => {}} onRevert={() => {}} onCommit={(f) => setVar('--font', withFont(f))} className={FIELD} />
@@ -286,7 +288,7 @@ export function CaptionInspector({ editor, library, setLibrary, trial, sound, pr
   );
 
   return (
-    <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose} tabs={tabs} tab={tab} onTab={setTab}>
+    <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose} tabs={tabs} tab={tab} onTab={setTab} pinned={textFields}>
       {editor && sound && <GroupPanel key={editor.key} editor={editor} sound={sound}/>}
       {tab === 'lines' ? (
         <Lines key={sel.src} projectId={projectId} vtt={vtt} src={sel.src} ids={ids} timeMs={timeMs} info={infoOf(sel.src)} onSeek={onSeek}
@@ -321,19 +323,6 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
       <span className="truncate text-[11px] text-[var(--text-muted)]">{label}</span>
       <div className="min-w-0">{children}</div>
     </div>
-  );
-}
-
-/** The words of the caption picked, kept on leaving the field (several picked: none to type). */
-function Words({ text, many, onEdit }: { text: string; many: number; onEdit: (words: string) => void }) {
-  const t = useT();
-  const [draft, setDraft] = React.useState(text);
-  React.useEffect(() => setDraft(text), [text]);
-  return (
-    <textarea data-caption-words="" value={draft} disabled={many > 0} rows={3} onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { if (draft.trim() && draft !== text) onEdit(draft.trim()); else setDraft(text); }}
-      placeholder={many ? t('plugin.cut.captionTrack.manyPicked').replace('{n}', String(many)) : t('plugin.cut.textInspector.wordsHint')}
-      className="w-full resize-none rounded-[6px] bg-[var(--bg-field)] px-2.5 py-2 text-[12px] leading-[1.5] text-[var(--text)] outline-none ring-1 ring-inset ring-transparent placeholder:text-[var(--text-faint)] focus:ring-[var(--accent)] disabled:opacity-70" />
   );
 }
 

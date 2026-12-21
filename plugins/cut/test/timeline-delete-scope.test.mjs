@@ -22,7 +22,7 @@ test('native conversation activity protects its own timeline, not another conver
     const project = await openProject(root);
     await conversationTimeline(root, 'main', 'zhao');
     const created = await createTimeline(root, { revision: (await readTimelines(root)).revision, name: '待删除时间线' }, 'main');
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ editorDir: process.env.OPENFILM_TEST_EDITOR_DIR, port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(15_000);
@@ -46,6 +46,10 @@ test('native conversation activity protects its own timeline, not another conver
     await tabs.getByRole('tab', { name: '待删除时间线', exact: true }).waitFor({ state: 'detached' });
     assert.equal((await readTimelines(root)).timelines.find(t => t.id === created.created.id).deleted, true);
     assert.equal(await tabs.getByRole('button', { name: '删除', exact: true }).isDisabled(), true, 'last timeline remains protected');
+    await tabs.getByText('时间线回收站', {exact:false}).click();
+    await tabs.getByRole('button', {name:'恢复：待删除时间线'}).click();
+    await tabs.getByRole('tab', {name:'待删除时间线',exact:true}).waitFor();
+    assert.equal((await readTimelines(root)).timelines.find(t => t.id === created.created.id).deleted, false);
   } finally {
     await browser?.close(); await studio?.close();
     for (const [n, value] of before) { if (value === undefined) delete process.env[n]; else process.env[n] = value; }

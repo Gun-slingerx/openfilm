@@ -406,9 +406,16 @@ export function parseSkillFile(text) {
  *   with or without an openfilm.json
  */
 
+// Normalize legacy display copy only. Keep code, links, paths, identifiers and skill files intact.
+/** @param {string} text */
+const skillCopy = (text) => text.replace(
+  /`[^`\n]*`|https?:\/\/[^\s]+|(?<![\w./\\@-])Open[Ff]ilm(?![\w/\\-]|\.[a-zA-Z])/g,
+  (part) => part === 'OpenFilm' || part === 'Openfilm' ? 'CutFlow' : part,
+);
+
 /** The words of an openfilm.json field: a string (any language), or one per language; anything else is none. */
-const byLanguage = (/** @type {unknown} */ v, max = 200) => (typeof v === 'string' && v.trim() ? { en: v.trim().slice(0, max) }
-  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, w]) => /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(k) && typeof w === 'string' && w.trim()).map(([k, w]) => [k, String(w).trim().slice(0, max)])) : {});
+const byLanguage = (/** @type {unknown} */ v, max = 200) => (typeof v === 'string' && v.trim() ? { en: skillCopy(v.trim().slice(0, max)) }
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, w]) => /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(k) && typeof w === 'string' && w.trim()).map(([k, w]) => [k, skillCopy(String(w).trim().slice(0, max))])) : {});
 
 /** The names an app icon may have at the root of a skill's or a plugin's folder, in the order looked for. */
 export const APP_ICON_FILES = Object.freeze(['icon.svg', 'icon.png', 'icon.webp']);
@@ -535,7 +542,7 @@ export function readSkill(folder, source) {
   const uid = skillUid(source, name, origin);
   /* what it does for others (src/actions.mjs), run apart as anyone's is */
   const actions = actionsOf(rawOpenfilmJson(folder)?.actions, uid, folder);
-  return { uid, name, description: (fields.description ?? '').trim(), folder, source, file, scripts: scriptsIn(folder), ...extra, ...(actions.length ? { actions } : {}),
+  return { uid, name, description: skillCopy((fields.description ?? '').trim()), folder, source, file, scripts: scriptsIn(folder), ...extra, ...(actions.length ? { actions } : {}),
     ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commandsIn(folder, name) ? { commands: commandsIn(folder, name) } : {}), ...(programIn(folder) ? { program: programIn(folder) } : {}), ...(elementIn(folder) ? { element: elementIn(folder) } : {}) };
 }
 
@@ -564,7 +571,7 @@ function readPluginFolder(folder, source, manifest) {
   const uid = skillUid(source, name, origin);
   const actions = actionsOf(/** @type {Record<string, unknown>} */ (manifest.openfilm).actions, uid, folder);
   return {
-    uid, name, description: (fields.description || manifest.description || '').trim(), folder, source, file,
+    uid, name, description: skillCopy((fields.description || manifest.description || '').trim()), folder, source, file,
     /* what an agent may run: what its skills and commands may (a plugin that teaches an agent nothing and gives it no
        command gives it nothing to run), its page module apart (its interface, said as such) */
     scripts: manifest.skills.length || commands ? scriptsIn(folder).filter((path) => path !== element) : [], ...extra, manifest: manifest.from, skills: manifest.skills, ...(manifest.license ? { license: manifest.license } : {}), ...(actions.length ? { actions } : {}),
@@ -964,7 +971,7 @@ export function agentSkillsOf(skills) {
       const { manifest: _manifest, skills: _skills, page: _page, element: _element, program: _program, ...rest } = s;
       return [{
         ...rest, uid: own ? s.uid : `${owner}/${name}`, name: own ? s.name : (fields.name || name).trim(),
-        description: (fields.description ?? '').trim() || (own ? s.description : ''), folder, file, scripts: scriptsIn(folder),
+        description: skillCopy((fields.description ?? '').trim()) || (own ? s.description : ''), folder, file, scripts: scriptsIn(folder),
         ...(own ? {} : { partOf: s.uid }),
       }];
     });

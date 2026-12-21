@@ -11,9 +11,9 @@ export type InspectorTab = { id: string; label: string };
  * The inspector's pane for anything that is not a film selection (a media file's properties). With `tabs` its bar
  * names its parts instead of its title, the one shown (`tab`) lit.
  */
-export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, children }: {
+export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, pinned, children }: {
   title: string; width: number; onClose: () => void; children: React.ReactNode;
-  tabs?: readonly InspectorTab[]; tab?: string; onTab?: (id: string) => void;
+  pinned?: React.ReactNode; tabs?: readonly InspectorTab[]; tab?: string; onTab?: (id: string) => void;
 }) {
   const t = useT();
   return (
@@ -44,6 +44,7 @@ export function InspectorPanel({ title, width, onClose, tabs, tab, onTab, childr
           </Tooltip>
         </div>
       )}
+      {pinned && <div className="min-h-0 shrink overflow-y-auto border-b border-[var(--border)] p-3">{pinned}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5">{children}</div>
     </aside>
   );

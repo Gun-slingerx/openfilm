@@ -703,3 +703,18 @@ test('a plugin\'s folder is read from its plugin.json: its name, version and loo
     ]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('legacy skill labels use CutFlow while command names, files and paths stay intact', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'cutflow-brand-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const details = { 'zh-CN': '能在哪用：OpenFilm，以及 Claude Code、Codex 等任何智能体。', en: 'In Openfilm, run `openfilm`.' };
+  const metadata = JSON.stringify({ title: '视频复刻', summary: 'OpenFilm 的技能', details });
+  const folder = skill(root, 'openfilm-video-remake', '在 OpenFilm 工作 /Movies/OpenFilm/Skills https://example.org/OpenFilm', 'Steps', { 'openfilm.json': metadata });
+  const s = readSkill(folder, 'mine');
+  assert.equal(s.name, 'openfilm-video-remake');
+  assert.equal(s.description, '在 CutFlow 工作 /Movies/OpenFilm/Skills https://example.org/OpenFilm');
+  assert.equal(s.shown.summary.en, 'CutFlow 的技能');
+  assert.equal(s.shown.details['zh-CN'], '能在哪用：CutFlow，以及 Claude Code、Codex 等任何智能体。');
+  assert.equal(s.shown.details.en, 'In CutFlow, run `openfilm`.');
+  assert.equal(readFileSync(join(root, 'openfilm.json'), 'utf8'), metadata);
+});

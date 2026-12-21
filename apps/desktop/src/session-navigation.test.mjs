@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { navigationSessions } from './session-navigation.mjs';
+import { navigationSessions, visibleSession } from './session-navigation.mjs';
 
 test('the sidebar lists the conversations talked in, pinned first then the latest; a new one only once a message is sent', () => {
   const sessions = [
@@ -33,4 +33,13 @@ test('what runs in a conversation is said with it: an agent working, or waiting 
     { id: 'c', title: 'C', updatedAt: '2026-11-20T10:00:00Z', turns: 2, unread: true },
   ], 'a', { a: 'running', b: 'waiting', c: 'other' });
   assert.deepEqual(listed.sessions.map(s => [s.id, s.state ?? null, Boolean(s.unread)]), [['a', 'running', false], ['b', 'waiting', false], ['c', null, true]]);
+});
+
+test('removal never manufactures a conversation, even with stale last or archived rows', () => {
+  const rows = [{ id: 'hidden', archived: true }, { id: 'first' }, { id: 'next' }];
+  assert.equal(visibleSession(rows, 'first', 'first'), 'next');
+  assert.equal(visibleSession(rows, 'next', 'first'), 'next');
+  assert.equal(visibleSession(rows, 'stale'), 'first');
+  assert.equal(visibleSession(rows.slice(0, 2), 'first', 'first'), '');
+  assert.equal(visibleSession([], null), '');
 });

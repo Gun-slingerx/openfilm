@@ -10,6 +10,7 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { deliveryProject } from './workbench-project.mjs';
 import { createWorkbench } from './workbench.mjs';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -644,7 +645,7 @@ const CONNECTOR_ASK = {
   en: { message: 'Let the agent use “{tool}” in {name}?', detail: 'It may change what you have in {name}.', once: 'Allow once', always: 'Allow while CutFlow is open', no: 'Don’t allow' },
   'zh-CN': { message: '允许智能体在 {name} 里使用「{tool}」吗？', detail: '这会改动你在 {name} 里的内容。', once: '允许一次', always: '本次打开期间都允许', no: '不允许' },
   ja: { message: 'エージェントに {name} の「{tool}」を使わせますか？', detail: '{name} の中身が変わることがあります。', once: '今回だけ許可', always: 'CutFlow を開いている間は許可', no: '許可しない' },
-  ko: { message: '에이전트가 {name}에서 「{tool}」을(를) 쓰도록 허용할까요?', detail: '{name}에 있는 내용이 바뀔 수 있습니다.', once: '이번만 허용', always: 'OpenFilm이 열려 있는 동안 허용', no: '허용 안 함' },
+  ko: { message: '에이전트가 {name}에서 「{tool}」을(를) 쓰도록 허용할까요?', detail: '{name}에 있는 내용이 바뀔 수 있습니다.', once: '이번만 허용', always: 'CutFlow가 열려 있는 동안 허용', no: '허용 안 함' },
   es: { message: '¿Dejar que el agente use «{tool}» en {name}?', detail: 'Puede cambiar lo que tienes en {name}.', once: 'Permitir una vez', always: 'Permitir mientras CutFlow esté abierto', no: 'No permitir' },
 };
 
@@ -944,7 +945,29 @@ async function start() {
     saveState();
   });
   /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
+  async function removeConversation(dir, sessionId) {
+    const result = { ok: true, failed: [], trashed: [] };
+    const api = (await projectApi(dir)).replace('/api/projects/', '/api/plugins/film/projects/');
+    const status = await studioApi(api + '/retire-empty-conversation', 'POST', { conversation: sessionId });
+    if (status?.protected === false) return deleteConversation(dir, sessionId, path => shell.trashItem(path));
+    const before = readSessions(dir).sessions.find(s => s.id === sessionId);
+    if (before?.archived) {
+      await dialog.showMessageBox(win, { message: '这条对话包含工程数据，已保留在「已归档对话」中。' });
+      return { ...result, cancelled: true };
+    }
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', message: '保留剪辑工程并移到已归档对话？',
+      detail: '检测到时间线内容、素材或历史记录。归档后可在项目的「已归档对话」中恢复，消息和工程都会保留。',
+      buttons: ['取消', '确认归档'], defaultId: 0, cancelId: 0,
+    });
+    if (response !== 1) return { ...result, cancelled: true };
+    const kept = readSessions(dir);
+    saveSessions(dir, { last: kept.last === sessionId ? null : kept.last,
+      sessions: kept.sessions.map(s => s.id === sessionId ? { ...s, archived: true } : s) });
+    return { ...result, archived: true };
+  }
   registerChatIpc(ipcMain, {
+    removeConversation,
     waitForRecord: waitForAgentRecord,
     trusted: fromPage,
     projects: async () => { const { projects } = await studioApi(ALL_PROJECTS); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
@@ -1001,15 +1024,27 @@ async function start() {
     const { sessions, last } = readSessions(project.path);
     return navigationSessions(sessions, last);
   };
+  function announceDelivery(project, session) {
+    const page = views.get(tabs?.byProject(project.id)?.id)?.webContents;
+    if (page && !page.isDestroyed()) page.send('desktop:conversations:delivery', { path: project.path, session });
+    toldChats(project.id);
+  }
   const workbench = createWorkbench({
     dir: DATA, storage: safeStorage, env,
     confirm: async (message, detail) => (await dialog.showMessageBox(win, {
       type: 'question', message, detail, buttons: ['取消', '确认'], defaultId: 0, cancelId: 0,
     })).response === 1,
-    showProject: async path => {
-      if (!existsSync(join(path, 'film.html'))) throw new Error('Missing project');
-      await studioApi('/api/open', 'POST', { path, fallback: 0 });
+    prepareProject: async job => {
+      const { root, project, session } = await deliveryProject(DATA, job, studioApi);
+      announceDelivery(project, session);
+      return root;
+    },
+    showProject: async (_path, job) => {
+      const { project, session } = await deliveryProject(DATA, job, studioApi, true);
+      announceDelivery(project, session);
+      if (!await openConversation({ projectId: project.id, sessionId: session.id })) throw Error('Cannot open order conversation');
       focusWindow();
+      if (process.platform === 'darwin') app.focus({ steal: true });
     },
   });
   tabHandle('desktop:workbench', async (_self, command) => {
@@ -1053,7 +1088,7 @@ async function start() {
       /* a turn still running in the folder (its tab just closed) may be this conversation's, its log still written */
       const norm = (/** @type {string} */ p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
       if ((localAgents?.working() ?? []).some(folder => norm(folder) === norm(project.path))) return false;
-      const done = await deleteConversation(project.path, sessionId, path => shell.trashItem(path));
+      const done = await removeConversation(project.path, sessionId);
       if (!done.ok) log(`desktop:conversations:edit: not taken by the trash: ${done.failed.join(', ')}\n`);
       toldChats(project.id);
       return true;
@@ -1074,7 +1109,7 @@ async function start() {
   });
   /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
      project's page with the conversation, whose chat sends it as it opens */
-  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
+  async function openConversation({ projectId, sessionId, message }) {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
     const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
     const project = await navigationProject(projectId);
@@ -1094,7 +1129,8 @@ async function start() {
     if (!await showTab(target.id) || tabs.activeId() !== target.id) return false;
     if (!up) views.get(target.id)?.webContents.send('desktop:conversations:select', { projectId, sessionId, ...first });
     return true;
-  });
+  }
+  tabHandle('desktop:conversations:open', (_self, request) => openConversation(request));
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
   tabHandle('desktop:tabs:new', async (_self, { projectId }) => { await newTab(projectId); return { ok: true }; });
   tabHandle('desktop:tabs:document', async (self, { projectId }) => {

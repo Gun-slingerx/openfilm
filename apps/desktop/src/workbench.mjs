@@ -6,6 +6,7 @@ import { mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { bindDeliverySkill, deliverySkills } from './workbench-skills.mjs';
 
 const endpoint = 'https://client.heisedelu.cn/api/mini/v1/agent';
 export function storageUrl(input) {
@@ -67,8 +68,9 @@ async function upload(file, hash, call, signal) {
     await fd.close();
   }
 }
-export function createWorkbench({ dir, storage, confirm, showProject, env = process.env }) {
+export function createWorkbench({ dir, storage, confirm, showProject, prepareProject, env = process.env }) {
   const file = join(dir, 'workbench-key.bin');
+  let catalog = [], catalogAt = 0;
   let session,
     enabled = false,
     busy = false,
@@ -113,16 +115,17 @@ export function createWorkbench({ dir, storage, confirm, showProject, env = proc
     try {
       const { assemble, renderJob } = await import('./workbench-film.mjs');
       if (job.state === 'modifying') {
-        if (!(await confirm('打开订单工程进行修改？', companyName + ' · ' + (job.note || job.project))))
+        if (job.directOpen !== true && !(await confirm('打开订单工程进行修改？', companyName + ' · ' + (job.note || job.project))))
           throw Error('cancel');
         signal.throwIfAborted();
         await call('beat');
-        await showProject(root);
+        await showProject(root, job);
         return await call('opened');
       }
       if (job.state === 'editing') {
         await mkdir(join(dir, 'Delivery'), { recursive: true });
         await mkdir(root);
+        if (job.style.skill) await bindDeliverySkill(root, job.style.skill, env);
         const clips = [];
         for (const asset of job.files) {
           const a = await call('source', { asset });
@@ -141,14 +144,17 @@ export function createWorkbench({ dir, storage, confirm, showProject, env = proc
           if ((await stat(join(root, name))).size !== a.size) throw Error('incomplete');
           if (a.kind === 'video') clips.push(name);
         }
-        await writeFile(join(root, '剪辑要求.txt'), [job.style.name, job.style.preset, notes].join('\n'), {
+        const skill = job.style.skill;
+        const preset = skill ? skill.title + ' · ' + skill.uid + ' · ' + skill.digest.slice(0, 8) : job.style.preset;
+        await writeFile(join(root, '剪辑要求.txt'), [job.style.name, preset, notes].join('\n'), {
           flag: 'wx',
         });
         await assemble(root, clips, job.style, signal, env);
       }
       if (job.state === 'exporting' && !job.approved) throw Error('revision');
+      const document = prepareProject ? await prepareProject(job) : root;
       await renderJob(
-        root,
+        document,
         job.state === 'exporting' ? job.approved : null,
         signal,
         (path, hash) => upload(path, hash, call, signal),
@@ -158,7 +164,9 @@ export function createWorkbench({ dir, storage, confirm, showProject, env = proc
       await call('fail', {
         reason: e.message === 'revision' ? 'revision' : 'execution',
         error:
-          e.message === 'revision'
+          e.message === 'skill-unavailable'
+            ? '本机 Skill 版本已变化，请刷新目录并检查绑定'
+            : e.message === 'revision'
             ? '工程内容变化，请重新审片'
             : e.message === 'cancel'
             ? '本机取消打开'
@@ -188,7 +196,8 @@ export function createWorkbench({ dir, storage, confirm, showProject, env = proc
             '链接抖音工作台并允许派单和导出？',
             'client.heisedelu.cn · ' +
               info.name +
-              '\n本机可接收该账号有素材权限的多家公司订单，权限随工作台授权变化。素材与工程保存在本机。'
+              '\n本机可接收该账号有素材权限的多家公司订单，权限随工作台授权变化。素材与工程保存在本机。' +
+              '\n工作台会向这些公司同步已启用的 Skill 名称、简介和版本信息，供管理员为出镜 IP 指定剪辑包装。'
           )) ||
           !enabled ||
           Date.now() > expires
@@ -214,7 +223,11 @@ export function createWorkbench({ dir, storage, confirm, showProject, env = proc
         delete session.code;
         save();
       }
-      const res = await api('poll');
+      if (Date.now() - catalogAt > 30000) {
+        catalog = deliverySkills(env);
+        catalogAt = Date.now();
+      }
+      const res = await api('poll', { skills: catalog });
       if (!enabled) return;
       if (res.job) {
         status = '处理中 · ' + res.companyName + ' · ' + res.job.project.slice(0, 8);

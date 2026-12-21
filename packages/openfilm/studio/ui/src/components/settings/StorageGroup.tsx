@@ -15,7 +15,7 @@
  */
 import React from 'react';
 import { ChevronRight, HardDrive } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useT, useLanguage } from '@/i18n';
 import { api, type ProjectUsage, type StorageUsage, type StudioLocations } from '@/api';
 import { studioHost } from '@/lib/host';
 import { refreshSaved } from '@/lib/saved';
@@ -32,6 +32,7 @@ export function size(bytes: number): string {
 
 /** Bytes a folder takes, down to nothing: GB, MB, or 0. */
 function amount(bytes: number): string {
+  if (bytes > 0 && bytes < 5e5) return '< 1 MB';
   return bytes < 5e5 ? '0 MB' : size(bytes);
 }
 
@@ -52,13 +53,13 @@ const SHOWN = 5e5;
 
 /** What each area takes. */
 function byKind(u: StorageUsage): Record<Kind, number> {
-  const sum = (list: ProjectUsage[]) => list.reduce((n, p) => n + Math.max(0, p.total - (p.cache ?? 0)), 0);
+  const sum = (list: ProjectUsage[]) => list.reduce((n, p) => n + Math.max(0, p.total - (p.clearable ?? 0)), 0);
   return {
     projects: sum(u.projects.filter((p) => !p.linked)),
     linked: sum(u.projects.filter((p) => p.linked)),
     saved: u.places?.saved ?? 0,
     skills: u.places?.skills ?? 0,
-    cache: u.projects.reduce((n, p) => n + (p.cache ?? 0), 0),
+    cache: u.projects.reduce((n, p) => n + (p.clearable ?? 0), 0),
     app: u.places?.app ?? 0,
   };
 }
@@ -135,8 +136,8 @@ function ProjectList({ projects }: { projects: ProjectUsage[] }) {
       {projects.map((p) => (
         <li key={p.id} className="flex items-baseline gap-3 py-0.5 text-[13px] text-[var(--text-muted)]" title={p.path}>
           <span className="min-w-0 flex-1 truncate">{p.name}</span>
-          <span className="shrink-0 tabular-nums" title={t('settings.storage.parts').replace('{media}', amount(p.media)).replace('{history}', amount(p.history)).replace('{talk}', amount(p.talk)).replace('{files}', amount(Math.max(0, p.total - p.media - p.cache - p.history - p.talk)))}>
-            {t('settings.storage.projectLine').replace('{size}', amount(Math.max(0, p.total - p.cache))).replace('{clearable}', amount(p.cache))}</span>
+          <span className="shrink-0 tabular-nums" title={t('settings.storage.parts').replace('{media}', amount(p.media)).replace('{history}', amount(p.history)).replace('{talk}', amount(p.talk)).replace('{files}', amount(Math.max(0, p.total - p.media - p.clearable - p.history - p.talk)))}>
+            {t('settings.storage.projectLine').replace('{size}', amount(Math.max(0, p.total - p.clearable))).replace('{clearable}', amount(p.clearable))}</span>
         </li>
       ))}
     </ul>
@@ -197,10 +198,29 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
     void api.storage().then((u) => { if (live) setUsage(u); }, () => {});
     return () => { live = false; };
   }, [projectsPath, savedPath]);
-  const clear = async () => {
+  const zh = useLanguage() === 'zh-CN';
+  const [plan, setPlan] = React.useState<{ expired: boolean; bytes: number } | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const run = async (action: 'preview' | 'clean' | 'policy', expired = false) => {
     setClearing(true);
-    try { const done = await api.clearStorage(); setUsage(done); setCleared(done.freed); } catch { /* as it was */ } finally { setClearing(false); }
+    setFailed(false);
+    setCleared(null);
+    setPlan(null);
+    try {
+      if (action === 'preview') {
+        const {freed} = await api.previewStorage(expired);
+        setPlan({expired, bytes:freed});
+      } else if (action === 'policy') {
+        setUsage(await api.storagePolicy(!usage?.autoClean));
+      } else {
+        const done = await api.clearStorage(expired);
+        setUsage(done);
+        setCleared(done.freed);
+        load();
+      }
+    } catch { setFailed(true); } finally { setClearing(false); }
   };
+  const sum = (key: keyof ProjectUsage) => usage?.projects.reduce((n,p) => n + Number(p[key] ?? 0),0) ?? 0;
   if (!where) return null;
   const { projects, saved } = where;
 
@@ -307,7 +327,7 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
               return (
                 <StorageRow key={k.key} icon={<Swatch color={k.color} />} name={t(`settings.storage.area.${k.key}`)} note={note(k.key)}
                   bytes={kinds ? kinds[k.key] : null}
-                  action={k.key === 'cache' ? <SettingsButton disabled={!usage || clearing || usage.clearable < 1e6} onClick={() => void clear()}>{t('settings.storage.clear')}</SettingsButton> : undefined}>
+                  action={k.key === 'cache' ? <SettingsButton disabled={!usage || !!busy || clearing || !usage.clearable} onClick={() => void run('preview')}>{t('settings.storage.clear')}</SettingsButton> : undefined}>
                   {list?.length ? <ProjectList projects={list} /> : null}
                 </StorageRow>
               );
@@ -315,6 +335,41 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
           </div>
         );
       })()}
+      {usage && <div className="my-3 rounded-xl border border-[var(--border)] p-4 text-[13px] text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <strong className="text-[14px] text-[var(--text)]">{zh ? '智能清理' : 'Smart cleanup'}</strong>
+          <SettingsButton disabled={clearing || !!busy || !sum('expired')} onClick={() => void run('preview', true)}>
+            {zh ? '清理过期缓存' : 'Clear expired cache'} · {amount(sum('expired'))}
+          </SettingsButton>
+        </div>
+        <label className="mt-3 flex items-center gap-2">
+          <input type="checkbox" checked={!!usage.autoClean} disabled={clearing || !!busy} onChange={() => void run('policy')} />
+          {zh ? '空闲时自动清理过期缓存' : 'Automatically clear expired cache while idle'}
+        </label>
+        <p className="mt-1">{zh ? '按缓存目录最近写入时间计算。画面检查保留 3 天，已删除时间线的其他缓存保留 7 天，其余保留 30 天。保留原片、对话、撤销记录和历史版本。' : 'Since last write per cache folder. Review frames 3 days, other deleted timeline caches 7 days, remaining caches 30 days. Keeps media, conversations, undo and versions.'}</p>
+        {failed && <p role="alert" className={settingsError}>{zh ? '未能完成操作，请在剪辑和导出任务结束后重试。' : 'Could not finish. Retry when editing and exports are idle.'}</p>}
+        <details className="mt-3">
+          <summary className="cursor-pointer">{zh ? '查看项目空间明细' : 'Project storage breakdown'}</summary>
+          {usage.projects.map(p => <div key={p.id} className="mt-3">
+            <strong>{p.name} · {amount(p.total)}</strong>
+            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-6 gap-y-1">
+              {([
+                [zh ? '素材' : 'Media',p.media], [zh ? '历史版本' : 'Versions',p.history],
+                [zh ? '撤销记录' : 'Undo',p.undo], [zh ? '临时工作目录' : 'Working folders',p.temporary],
+                [zh ? '对话' : 'Chats',p.talk-(p.logs ?? 0)], [zh ? '日志和图片' : 'Logs and images',p.logs],
+                [zh ? '代理文件' : 'Proxies',p.proxies], [zh ? '画面检查' : 'Review frames',p.look],
+                [zh ? '已去重' : 'Excluded duplicates',p.deduplicated],
+                [zh ? `已删除时间线（${p.deletedCount ?? 0}）` : `Deleted timelines (${p.deletedCount ?? 0})`,p.deleted],
+              ] as const).map(([label,n]) => <span key={label} className="flex justify-between gap-2"><span>{label}</span><span className="tabular-nums">{amount(n ?? 0)}</span></span>)}
+            </div>
+          </div>)}
+          <p className="mt-3">{zh ? '已删除时间线占用包含在各分类中。硬链接只计一次，实际释放量以磁盘为准。' : 'Deleted timelines overlap other categories. Hard links count once. Actual disk savings may vary.'}</p>
+        </details>
+      </div>}
+      <ConfirmDialog open={!!plan} initialFocus="cancel" title={zh ? '确认清理缓存' : 'Confirm cache cleanup'}
+        description={zh ? `预计可释放 ${amount(plan?.bytes ?? 0)}。仅清理${plan?.expired ? '过期的' : ''}可重建缓存，跳过正在使用的项目。再次预览时可能需要等待。` : `Estimated savings ${amount(plan?.bytes ?? 0)}. Only rebuildable ${plan?.expired ? 'expired ' : ''}cache is cleared. Busy projects are skipped.`}
+        confirmLabel={plan?.bytes ? t('settings.storage.clear') : (zh ? '知道了' : 'OK')}
+        onConfirm={() => plan?.bytes ? void run('clean', plan.expired) : setPlan(null)} onCancel={() => setPlan(null)} />
       {projectRow}
       <SettingsItem
         title={t('settings.storage.savedFolder')}

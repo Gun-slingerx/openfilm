@@ -34,7 +34,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { PROJECT_DIR } from 'openfilm/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
-import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
+import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, readSessions, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { changes, dropHold, holdDir, snapshot, turnBefore } from './file-changes.mjs';
 
@@ -79,7 +79,7 @@ const TURNS_WAIT_MS = 1500;
 
 /**
  * @param {import('electron').IpcMain} ipcMain
- * @param {{ trusted: (event: any) => boolean, projects: () => Promise<string[]>, dataDir: string,
+ * @param {{ removeConversation?: (dir: string, sessionId: string) => Promise<{ok: boolean, failed: string[]}>, trusted: (event: any) => boolean, projects: () => Promise<string[]>, dataDir: string,
  *           reveal: (path: string) => void, trash: (path: string) => Promise<void>,
  *           tell: (channel: string, value: unknown) => void, log: (line: string) => void,
  *           waitForRecord?: (dir: string, turnId: string) => Promise<unknown> | undefined,
@@ -88,7 +88,7 @@ const TURNS_WAIT_MS = 1500;
  *                    list: (dir: string) => Promise<{ turn: string, undone: boolean }[]> } }} opts
  *   `turns`: Studio's record of the project's turns (its history/turns routes); an error's `code` 'gone': none kept
  */
-export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, tell, log, turns, waitForRecord = () => undefined }) {
+export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, trash, removeConversation, tell, log, turns, waitForRecord = () => undefined }) {
   /* the projects Studio has, asked again when a path is not among them (a project opened a moment ago) */
   let known = new Set();
   const project = async (path) => {
@@ -118,12 +118,19 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     }
     return chat;
   });
-  handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { saveSessions(await project(path), { sessions, last }); return { ok: true }; });
+  handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => {
+    const dir = await project(path);
+    // An open chat may flush a delayed save just as another order arrives.
+    const known = new Set(sessions.map(s => s.id));
+    const added = readSessions(dir).sessions.filter(s => /^order-[a-f0-9]{32}$/.test(s.id) && !known.has(s.id));
+    saveSessions(dir, { sessions: [...added, ...sessions], last });
+    return { ok: true };
+  });
   handle('desktop:chat:turn', async ({ project: path, turn, items }) => { saveTurn(await project(path), { turn, items }); return { ok: true }; });
   handle('desktop:chat:delete', async ({ project: path, sessionId }) => {
     const dir = await project(path);
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('which conversation?');
-    const done = await deleteConversation(dir, sessionId, trash);
+    const done = await (removeConversation ? removeConversation(dir, sessionId) : deleteConversation(dir, sessionId, trash));
     if (!done.ok) log(`desktop:chat:delete: not taken by the trash: ${done.failed.join(', ')}\n`);
     return done;
   });

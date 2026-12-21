@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createExports, projectFiles } from './exports.mjs';
 import { ensureProxies, readyProxy } from 'openfilm/kernel/server/proxies';
 import { filmHtml } from '../lib/film-doc.mjs';
-import { conversationTimeline, conversationIndex, selectTimeline, createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
+import { retireEmptyTimeline, conversationTimeline, conversationIndex, selectTimeline, createTimeline, editTimeline, readTimeline, readTimelines, timelineRoot, timelineOwner, updateTimeline } from './timelines.mjs';
 import { previewKey } from './preview-cache.mjs';
 import { bringIn, importFile, makeFolder, listFiles, removeProjectMediaLink } from 'openfilm/kernel/server/files';
 import { bringClip } from './saved-clips.mjs';
@@ -261,4 +261,36 @@ test('shared imports reject another conversation, private folders and linked des
     await assert.rejects(makeFolder(child, `${path}/bad-folder`));
   }
   await assert.rejects(bringIn(child, 'assets/../private', [], 'copy'));
+});
+
+test('retiring a blank conversation releases its index slot and keeps a recovery copy', async t => {
+  const root = await project(t);
+  const before = await readFile(join(root, 'film.html'));
+  await conversationTimeline(root, 'main', 'edited');
+  const id = await conversationTimeline(root, 'main', 'blank');
+  const doc = await readFile(join(root, 'timelines', id, 'film.html'));
+  assert.deepEqual(await retireEmptyTimeline(root, 'blank'), { protected: false });
+  assert.deepEqual((await readTimelines(root)).timelines.map(row => row.id), ['main']);
+  const recovery = join(root, '.openfilm/retired-timelines');
+  assert.deepEqual(await readFile(join(recovery, (await readdir(recovery))[0], 'film.html')), doc);
+  assert.equal((await retireEmptyTimeline(root, 'edited')).protected, true);
+  assert.deepEqual(await readFile(join(root, 'film.html')), before);
+});
+
+test('assets, past edits and symlinks protect visually blank timelines', async t => {
+  const root = await project(t);
+  await conversationTimeline(root, 'main', 'initial');
+  for (const [i, path] of ['assets/video.mp4', '.openfilm/history/objects/id', 'link'].entries()) {
+    const name = 'protect' + i;
+    const id = await conversationTimeline(root, 'main', name);
+    const dir = await timelineRoot(root, id);
+    if (path === 'link') await symlink(join(root, 'film.html'), join(dir, path));
+    else {
+      await mkdir(join(dir, path, '..'), { recursive: true });
+      await writeFile(join(dir, path), 'keep');
+    }
+    const before = await readTimelines(root);
+    assert.equal((await retireEmptyTimeline(root, name)).protected, true);
+    assert.deepEqual(await readTimelines(root), before);
+  }
 });

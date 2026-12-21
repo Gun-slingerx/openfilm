@@ -2,7 +2,7 @@
 /** Independent film documents in one project. A conversation remembers its last tab for
  * navigation. Each edit targets an explicit document. Legacy films stay in place. */
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, readdir, rename } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
 import { HttpError } from 'openfilm/kernel/server/http';
@@ -199,6 +199,66 @@ export function conversationIndex(index, active) {
   return { ...index, timelines: index.timelines.filter(item => item.conversation === group) };
 }
 
+// Only a factory-empty document with no edit history is disposable. Unknown files
+// (including imported media, captions or recovery data) always protect the conversation.
+const scaffold = new Set(['.gitignore', 'id', 'document-view.json', 'history/config',
+  'history/HEAD', 'history/info/exclude', 'history/openfilm.json']);
+/** @param {string} dir @param {string} [prefix] */
+async function untouched(dir, prefix = '') {
+  for (const file of await readdir(dir, { withFileTypes: true })) {
+    const path = prefix + file.name;
+    if (file.isDirectory()) {
+      if (!await untouched(join(dir, file.name), path + '/')) return false;
+    } else if (!file.isFile() || !scaffold.has(path)) return false;
+  }
+  return true;
+}
+
+/** @param {string} root @param {string} conversation */
+export function retireEmptyTimeline(root, conversation) {
+  if (typeof conversation !== 'string' || !conversation) throw new HttpError(400, 'Missing conversation');
+  return serial(root, async () => {
+    const index = await readTimelines(root);
+    const group = index.timelines.filter(t => t.conversation === conversation);
+    if (!group.length) return { protected: false };
+    const item = group[0];
+    if (group.length !== 1 || item.deleted || item.name !== '时间线 01') return { protected: true };
+    const main = item.id === DEFAULT_TIMELINE;
+    const dir = main ? root : await safe(root, timelineFolder(item.id));
+    const film = await readFile(await safe(dir, 'film.html'), 'utf8');
+    if (film !== filmHtml({ stage: { ...EMPTY_FILM.stage }, tracks: [] }, '')) return { protected: true };
+    if (main) {
+      // The original document can contain project-wide assets. Never move it.
+      if (index.timelines.length !== 1 || (await readdir(root)).some(n => !['film.html', '.openfilm'].includes(n))) return { protected: true };
+      const history = await safe(root, '.openfilm/history');
+      if (await lstat(history).catch(() => null)) {
+        if (!await untouched(history, 'history/')) return { protected: true };
+      }
+      delete item.conversation;
+      delete item.current;
+      await saveIndex(root, { ...index, revision: index.revision + 1 });
+      return { protected: false };
+    }
+    const kept = index.timelines.filter(t => t !== item);
+    if (!kept.some(t => !t.deleted)) return { protected: true };
+    for (const name of await readdir(dir)) {
+      if (name === 'film.html') continue;
+      if (name !== '.openfilm' || !await untouched(await safe(dir, name))) return { protected: true };
+    }
+    const recovery = await safe(root, '.openfilm/retired-timelines');
+    await mkdir(recovery, { recursive: true });
+    const dest = join(recovery, item.id + '-' + randomUUID());
+    await rename(dir, dest);
+    try {
+      await saveIndex(root, { ...index, revision: index.revision + 1, timelines: kept });
+    } catch (error) {
+      await rename(dest, dir);
+      throw error;
+    }
+    return { protected: false };
+  });
+}
+
 /** @param {string} root @param {string} active @param {string} conversation */
 export function conversationTimeline(root, active, conversation) {
   if (typeof conversation !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(conversation)) throw new HttpError(400, 'Invalid conversation id');
@@ -272,4 +332,31 @@ export async function timelineOwner(/** @type {string} */ root, allowDeletedDefa
   }
   entryOf(await readTimelines(root), DEFAULT_TIMELINE, allowDeletedDefault);
   return { root, id: DEFAULT_TIMELINE };
+}
+
+// A re-dispatch gets another document, but stays in the same order conversation.
+/** @param {string} root @param {string} conversation @param {string} id @param {boolean} select */
+export function attachDelivery(root, conversation, id, select) {
+  if (!/^order-[a-f0-9]{32}$/.test(conversation) || !/^tl-[a-f0-9]{32}$/.test(id)) {
+    throw new HttpError(400, 'Invalid delivery');
+  }
+  return serial(root, async () => {
+    const index = await readTimelines(root);
+    const folder = timelineFolder(id);
+    const marker = await safe(root, folder + '/.openfilm/delivery.json');
+    if (JSON.parse(await readFile(marker, 'utf8')).conversation !== conversation ||
+        !(await lstat(await safe(root, folder + '/film.html'))).isFile()) throw new HttpError(409, 'Missing delivery');
+    const existing = index.timelines.find(t => t.id === id);
+    if (existing && (existing.deleted || existing.conversation !== conversation)) throw new HttpError(409, 'Delivery changed');
+    const group = index.timelines.filter(t => t.conversation === conversation);
+    if (!existing) {
+      if (index.timelines.length >= 1000) throw new HttpError(409, 'Timeline limit reached');
+      index.timelines.push({ id, conversation, name: '剪辑 ' + String(group.length + 1).padStart(2, '0') });
+    }
+    if (select || !existing) {
+      for (const t of index.timelines) if (t.conversation === conversation) t.current = t.id === id;
+      await saveIndex(root, { ...index, revision: index.revision + 1 });
+    }
+    return { id };
+  });
 }

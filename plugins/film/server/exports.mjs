@@ -107,6 +107,7 @@ import { compoundFolder, srcOutOf } from './compound.mjs';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
 import { PROJECT_PARTS, TOOL_DIR } from 'openfilm/kernel/server/projects';
 import { filesOf, projectShares } from 'openfilm/kernel/project-folder';
+import { indexDelivery } from './delivery-index.mjs';
 import { exportsRoot } from 'openfilm/kernel/locations';
 import { recordProblem } from 'openfilm/problems';
 import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, premultiplyDraftPng, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
@@ -2225,6 +2226,16 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       else if (kind === 'project') await exportProject(job, root, folder, abort.signal);
       else await exportStills(job, root, folder, abort.signal, timeline);
       if (abort.signal.aborted) throw new Error('cancelled');
+      if (kind === 'video' && job.outputs[0] && folder !== root) {
+        // Failure to write a sidecar must never discard a finished video.
+        const sidecar = await indexDelivery(root, job.outputs[0], abort.signal).catch(error => {
+          if (!abort.signal.aborted) console.warn('CutFlow 导出索引写入失败，可手动关联成片', error);
+        });
+        if (abort.signal.aborted) {
+          if (sidecar) await rm(sidecar, {force:true}).catch(() => {});
+          abort.signal.throwIfAborted();
+        }
+      }
       const bytes = job.outputs.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0);
       update(job, { status: 'done', progress: 1, phase: null, etaMs: null, bytes, finishedAt: Date.now() });
     } catch (e) {

@@ -80,7 +80,8 @@ import { filmChat } from '../lib/film-chat';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
 import type { Group } from '../lib/caption-group-edit';
-import { useGroupEditor } from './CaptionGroupEditor';
+import { CaptionTextFields, type CaptionPopup } from './CaptionTextFields';
+import { useGroupEditor, type EditCaption } from './CaptionGroupEditor';
 import { CaptionStage } from './CaptionStage';
 import { CaptionsMaker } from './CaptionsMaker';
 import { captionSelectionNow, captionTrackNow, configureCaptionTracks, refreshCaptionTracks, setCaptionSelection, useCaptionSelection, useCaptionTracksOf, writeCaptionTrack, writeCaptionTracksWith } from '../lib/caption-tracks';
@@ -957,9 +958,20 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => {
     if (inspectorContent !== 'captions') setTemplateLibrary(false);
   }, [inspectorContent]);
-  const groupEditor = useGroupEditor({projectId,src:groupSrc,id:cuePick?.ids.size === 1 ? [...cuePick.ids][0]! : '',
+  const [captionPopup,setCaptionPopup] = React.useState<CaptionPopup|null>(null);
+  const editCaption = React.useCallback<EditCaption>(({src,id},index,x,y) => {
+    pause();
+    setCaptionSelection({src,ids:new Set([id])});
+    setTemplateLibrary(false);
+    showCaptionLook();
+    setCaptionPopup({key:JSON.stringify([projectId,src,id]),index,x,y});
+  },[projectId,pause,showCaptionLook]);
+  const groupEditor = useGroupEditor({editText:editCaption,projectId,src:groupSrc,id:cuePick?.ids.size === 1 ? [...cuePick.ids][0]! : '',
     vtt:groupRow ? cuesOf(groupSrc) : null, locked:!!groupRow?.locked, seek, error:msg=>toast.show(msg)});
 
+  React.useEffect(()=>{
+    if (captionPopup && (captionPopup.key !== groupEditor?.key || groupEditor.locked || inspectorContent !== 'captions' || !inspectorOpen)) setCaptionPopup(null);
+  },[captionPopup,groupEditor?.key,groupEditor?.locked,inspectorContent,inspectorOpen]);
   React.useEffect(() => {
     if (fromTimeline.current) { fromTimeline.current = false; return; }
     const cues = cuePick ? [...cuePick.ids].map((id) => cueClipId(cuePick.src, id)) : [];
@@ -5349,7 +5361,7 @@ export function ProjectView({ projectId, onProject }: {
                                 arrowsMove={viewerFocus}
                               />
                             ) : null}
-                            {!fullscreen && !captionTrial ? <CaptionStage editor={groupEditor} previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} onPick={showCaptionLook} onPause={pause} /> : null}
+                            {!fullscreen && !captionTrial ? <CaptionStage onEditCaption={editCaption} editor={groupEditor} previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} onPick={showCaptionLook} onPause={pause} /> : null}
                             {ungraded ? (
                               <button type="button" onClick={() => setUngraded(false)}
                                 className="absolute left-2 top-2 z-20 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition hover:bg-black/80">
@@ -5441,11 +5453,15 @@ export function ProjectView({ projectId, onProject }: {
                   ) : inspectorContent === 'make-captions' ? (
                     <CaptionsMaker actions={libraryCaptions} width={inspectorShownWidth} onClose={closeInspector} />
                   ) : inspectorContent === 'captions' ? (
+                    <>
+                    {captionPopup && groupEditor && !groupEditor.locked && captionPopup.key===groupEditor.key &&
+                      <CaptionTextFields key={groupEditor.key} editor={groupEditor} popup={captionPopup} close={()=>setCaptionPopup(null)} />}
                     <CaptionInspector editor={groupEditor} library={templateLibrary} setLibrary={setTemplateLibrary}
                       trial={{show: showTrial, play: playTrial, pause, playing}} sound={(file,ms)=>void importAndPlace([file],items=>
                       assetRunInsert(items,tracksRef.current,soundLaneHit(tracksRef.current,ms,assetRunMs(items)),ms)
                     ).then(why=>{if(why)toast.show(why)})} projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
                       infoOf={captionInfoOf} onCut={cutRanges} onAdd={addCaption} />
+                    </>
                   ) : (
                     <AddedTabs.Provider value={addedTabs}>
                     <FontScopeContext.Provider value={fontScope}>
@@ -5578,6 +5594,7 @@ export function ProjectView({ projectId, onProject }: {
                     onAddStreams={addStreams}
                     onCompound={(blocks) => { void makeCompound(blocks).then((err) => { if (err) toast.showError(err); }); }}
                     onUncompound={(block) => { void breakCompound(block).then((err) => { if (err) toast.showError(err); }); }}
+                    onEditCaption={editCaption}
                     onEnterCompound={enterCompound}
                     crumb={loaded?.outer ? { outer: loaded.outer.name, name: loaded.outer.folder, onBack: () => onProject(loaded.outer!.id) } : null}
                     cover={coverTile}

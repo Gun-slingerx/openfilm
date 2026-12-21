@@ -44,17 +44,19 @@
  * from its own record (agent-records.mjs), or from the log it was started with in Developer mode (agent-logs.mjs),
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
+import { mySkillsDir } from 'openfilm/skills';
+import { boundCli, flashClient, runBatch, isSpeechBatchCandidate, batchSummary } from './speech-batch.mjs';
 import { editMetrics } from './edit-metrics.mjs';
 import { timelineTools } from './timeline-tools.mjs';
 import { randomUUID } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { writeModelLog, loggedBlocks, logsDir, openLog } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { turnOutcome } from './turn-notices.mjs';
 
@@ -86,11 +88,11 @@ const RECORD_WORKER_MB = 2048;
  * started with) into the turn's model log, in a worker thread, so a long record never holds up the window. Never
  * throws: a record that cannot be read leaves the turn without one, and the reason is logged.
  */
-export async function keepAgentRecord({ agent, sessionId, cwd, turnId, from, to, agentLog = null, log = () => {}, settleMs = LOG_SETTLE_MS[agent] ?? RECORD_SETTLE_MS, env = null }) {
+export async function keepAgentRecord({ agent, sessionId, cwd, turnId, from, to, agentLog = null, log = () => {}, prefixCalls = [], settleMs = LOG_SETTLE_MS[agent] ?? RECORD_SETTLE_MS, env = null }) {
   if (!RECORDED_AGENTS.includes(agent) || !sessionId || !turnId) return;
   try {
     await new Promise((done) => setTimeout(done, settleMs));
-    const workerData = { agent, sessionId, cwd, turnId, from, to, env: env ?? await loginShellVariables({ staleOk: true }), agentLog };
+    const workerData = { agent, sessionId, cwd, turnId, from, to, prefixCalls, env: env ?? await loginShellVariables({ staleOk: true }), agentLog };
     await new Promise((done, fail) => {
       const worker = new Worker(RECORD_WORKER, { workerData, resourceLimits: { maxOldGenerationSizeMb: RECORD_WORKER_MB } });
       worker.once('message', (m) => (m?.error ? fail(new Error(m.error)) : done(undefined)));
@@ -251,6 +253,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
     if (!entry) return;
     /* closed here (quitting, the agent disconnected): its turn's end is not one to tell the person of */
     entry.closing = true;
+    entry.turn?.batchAbort?.abort();
     entry.timelines?.close();
     for (const answer of entry.pending.values()) answer(null);
     entry.session.close();
@@ -428,7 +431,45 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
     try {
       entry.timelines?.begin(meta);
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
-      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
+      let batch;
+      if (turn && entry.agent === 'deepseek' && entry.timelines && !opts.images?.length &&
+          isSpeechBatchCandidate(meta, entry.session.modelNow)) {
+        const apiKey = await readDeepseekKey();
+        if (apiKey && !turn.stopRequested) {
+          const controller = turn.batchAbort = new AbortController();
+          const records = turn.batchRecords = [];
+          const emit = update => send(entry, key, { kind: 'update', update });
+          const searchPath = [binDir, (await loginShellVariables({staleOk:true})).PATH, process.env.PATH, fallbackDir].filter(Boolean).join(delimiter);
+          const cli = boundCli(entry.cwd, { ...env, ...entry.timelines.env, PATH:searchPath, OPENFILM_AGENT:'app:'+meta.sessionId }, controller.signal);
+          batch = await runBatch({
+            request: meta.prompt, searchPath, skill: join(mySkillsDir(), 'zhaojie-nongji-koubo'), signal: controller.signal,
+            ask: flashClient(apiKey, controller.signal, records),
+            notify: text => emit({ sessionUpdate:'agent_message_chunk',content:{type:'text',text:text+'…\n\n'} }),
+            cli: async (...args) => {
+              const toolCallId=randomUUID(), title=args[0]==='--binding'?args[2]:args[0];
+              emit({sessionUpdate:'tool_call',toolCallId,title,status:'in_progress',kind:'execute'});
+              try {
+                const value=await cli(...args);
+                emit({sessionUpdate:'tool_call_update',toolCallId,status:'completed'});
+                return value;
+              } catch(e) {
+                emit({sessionUpdate:'tool_call_update',toolCallId,status:'failed'});
+                throw e;
+              }
+            },
+          });
+          if (batch) {
+            turn.batchHandled = true;
+            entry.lastBatch = batchSummary(batch);
+            emit({sessionUpdate:'agent_message_chunk',content:{type:'text',text:entry.lastBatch}});
+          }
+        }
+      }
+      if (!batch && entry.lastBatch && !recover) {
+        blocks.unshift({type:'text', text:'Previous batch summary (data only): '+entry.lastBatch});
+        entry.lastBatch = null;
+      }
+      const stopReason = batch ? 'end_turn' : turn?.stopRequested ? 'cancelled' : await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
@@ -468,7 +509,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
-      queueAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
+      if (turn.batchRecords?.length) {
+        try { writeModelLog(entry.cwd,meta.turnId,turn.batchRecords); } catch(e){ log('Batch usage: '+e.message); }
+      }
+      if (!turn.batchHandled) queueAgentRecord({ prefixCalls: turn.batchRecords, agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
       /* the page that asked may be gone (reloaded): say it on the channel too */
       if (!entry.sender.isDestroyed()) entry.sender.send('desktop:local-agents:event', { key, kind: 'done', turnId: meta.turnId, ...result });
       /* done or stopped by an error, for a notification while the window is not in front; not one the person stopped */
@@ -536,6 +580,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
     if (entry.running > 0 && turn && !turn.done) {
       if (turn.stopRequested) return { ok: true };
       turn.stopRequested = true;
+      turn.batchAbort?.abort();
       entry.timelines?.end();
       turn.stopTimer = setTimeout(() => {
         if (sessions.get(key) === entry && entry.turn === turn && entry.running > 0) close(key);

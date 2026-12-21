@@ -195,6 +195,9 @@ export function keyFileRules(homes, platform = process.platform) {
  * path (openfilmCommand), for an agent whose shell may find another `openfilm` first (PATH_KEPT says which do not);
  * null: the one on the PATH, which is the app's.
  */
+const productInstruction = "Call this desktop app CutFlow in every user-facing reply, even when legacy skills, tool output or earlier messages use another name. Keep literal commands, paths, identifiers and quotations unchanged.";
+const storageInstruction = 'Reuse existing transcripts and configured transcription services. Never install environments or download model weights in project or timeline folders. Use the shared model cache and system temporary folders for disposable work. Keep all referenced outputs in the project.';
+
 export function agentInstructions(command = null) {
   const which = command
     ? `That path is this app's own \`openfilm\`: run every CutFlow command by it, also where a skill says \`openfilm\`,
@@ -202,7 +205,7 @@ as your shell may find another one first.`
     : 'The `openfilm` on your PATH is this app\'s own.';
   return `You are working inside CutFlow, a desktop app where a person and agents work in one folder, with Studio open
 beside this chat on the project in your working directory. Before you do anything, run \`${command ?? 'openfilm'}\` with no arguments and follow
-what it prints: how to work here, and the skills that say how each kind of work is done. ${which}`;
+what it prints: how to work here, and the skills that say how each kind of work is done. ${which}\n${productInstruction}\n${storageInstruction}`;
 }
 
 export const INSTRUCTIONS = agentInstructions();
@@ -224,7 +227,7 @@ export const PATH_KEPT = Object.freeze(['openfilm', 'byok', 'claude', 'codex']);
  * (pluginsOffLine), as `openfilm` says it to other agents.
  */
 export function ownAgentPrompt(buildsOn = '') {
-  return `${systemPrompt('app').trim()}${buildsOn ? `\n\n${buildsOn}` : ''}\n`;
+  return `${systemPrompt('app').trim()}\n${productInstruction}\n${storageInstruction}${buildsOn ? `\n\n${buildsOn}` : ''}\n`;
 }
 
 /**
@@ -1360,7 +1363,9 @@ export class AgentSession {
     const path = [this.opts.binDir, shell.PATH, this.opts.fallbackDir].filter(Boolean).join(PATH_SEP);
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
     const run = this.opts.binDir && !PATH_KEPT.includes(this.opts.agent) ? openfilmCommand(this.opts.binDir) : null;
-    const instructions = agentInstructions(run);
+    const instructions = agentInstructions(run) + (this.opts.agent === 'deepseek' && this.opts.env?.CUTFLOW_TIMELINE_SESSION
+      ? '\nFor local restoration you may run the initial no-argument command and list-timelines in the same shell call. Use the supplied local workflow directly for this operation.'
+      : '');
     /* the app's own agent: what Pi runs with (its whole system prompt is ours), and the web search of `openfilm get`
        (OPENFILM_GET_WEB lists it). Its models' keys (`harness.env`) are not in its environment, which every command it
        runs inherits and other programs of this user can read (`ps`): they go over a pipe of their own (KEYS_FD) */
@@ -1379,7 +1384,10 @@ export class AgentSession {
     this.command = native ? [cli.path, ...this.spec.args] : null;
     /* OPENFILM_AGENT stays as the chat set it (`app:<conversation>`: where the CLI says the agent is, and whom Studio
        gives its notes); its name, as `openfilm canvas` marks what it puts on the board, is OPENFILM_AGENT_NAME */
-    const extra = { ...agentDefaults(this.opts.agent, shell), ...this.opts.env, ...(native ? native.env : node.env), ...(cli && this.spec.env ? this.spec.env(cli.path) : {}), ...own, ...skills?.env, ...this.logging?.env,
+    // Respect an existing user-wide cache (including already downloaded models).
+    const cacheHome = join(shell.XDG_CACHE_HOME || join(homedir(), '.cache'), 'huggingface');
+    const modelCache = shell.HF_HOME ? {} : { HF_HOME: cacheHome };
+    const extra = { ...agentDefaults(this.opts.agent, shell), ...modelCache, ...this.opts.env, ...(native ? native.env : node.env), ...(cli && this.spec.env ? this.spec.env(cli.path) : {}), ...own, ...skills?.env, ...this.logging?.env,
       OPENFILM_AGENT_NAME: this.spec.label,
       ...(this.opts.binDir ? { OPENFILM_RUN: run ?? 'openfilm' } : {}),
       ...(() => { const file = this.opts.binDir && this.spec.adapter === AGENTS.claude.adapter ? claudeEnvFile(this.opts.binDir, shell.CLAUDE_ENV_FILE) : null; return file ? { CLAUDE_ENV_FILE: file } : {}; })() };

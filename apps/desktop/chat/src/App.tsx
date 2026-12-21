@@ -11,7 +11,7 @@ import { HISTORY_PAGE_SIZE, historyStart, earlierHistoryStart } from '@/lib/hist
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { navigationSessions } from '../../src/session-navigation.mjs';
+import { navigationSessions, visibleSession } from '../../src/session-navigation.mjs';
 import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { useT, useUiLocale } from '@/i18n';
@@ -236,7 +236,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [sessionId, setSessionId] = React.useState<string>(() => {
     const last = loadLastSession(projectKey);
     const list = loadSessions(projectKey);
-    return last ?? list[0]?.id ?? newSession().id;
+    return visibleSession(list, last);
   });
   const shownSession = React.useRef(sessionId);
   React.useEffect(() => { saveLastSession(projectKey, sessionId); }, [projectKey, sessionId]);
@@ -469,6 +469,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [documentReady, setDocumentReady] = React.useState(false);
   const showDocument = React.useCallback((id: string, commit?: () => void) => {
     setDocumentReady(false);
+    if (!id) {
+      documentRequests.current.dispose();
+      commit?.();
+      window.dispatchEvent(new CustomEvent('openfilm:conversation-switch-state', { detail: { busy: true, empty: true } }));
+      return;
+    }
     window.dispatchEvent(new CustomEvent('openfilm:conversation-switch-state', { detail: { busy: true } }));
     // Draft and chat ownership change immediately; sending and editing wait for the document.
     commit?.();
@@ -488,7 +494,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }, [ownerId]);
   React.useEffect(() => {
     showDocument(shownSession.current, () => {
-      if (!loadSessions(projectKey).find(s => s.id === shownSession.current)?.hasTimeline) editSession(shownSession.current, { hasTimeline: true });
+      if (shownSession.current && !loadSessions(projectKey).find(s => s.id === shownSession.current)?.hasTimeline) editSession(shownSession.current, { hasTimeline: true });
     });
     return () => {
       documentRequests.current.dispose();
@@ -1437,7 +1443,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       setUndoAsk(null);
       setRevertAsk(null);
       composerRef.current?.setText(latestDraft.current, draft?.references);
-      if (!loadSessions(projectKey).find(s => s.id === id)?.hasTimeline) editSession(id, { hasTimeline: true });
+      if (id && !loadSessions(projectKey).find(s => s.id === id)?.hasTimeline) editSession(id, { hasTimeline: true });
       saveLastSession(projectKey, id);
       setSessionId(id);
     });
@@ -1476,31 +1482,53 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     switchSession(fresh.id);
     composerRef.current?.focus();
   };
-  /* the conversation shown, archived: a new one in its place */
+  const deleting = React.useRef(false);
   const onArchiveSession = (id: string, archived: boolean) => {
     if (archived && running.has(id)) return;
     editSession(id, { archived });
-    if (archived && shownSession.current === id) createSession();
+    if (archived && shownSession.current === id) switchSession(visibleSession(sessions, id, id));
   };
-  /* the conversation deleted, once the person said so: its files to the system's trash (src/chat-store.mjs
-     deleteConversation), it off the list, and the one shown, a new one in its place; one that is working is not. Asked of
-     the app before it leaves the list here, so the app reads what the list on disk says of it (its agent's sessions)
-     before the list without it is written over it. */
   const onDeleteSession = (id: string): boolean => {
-    if (running.has(id)) return false;
-    const deleting = app.chat.deleteSession(projectKey, id);
-    drafts.current.delete(id);
-    dropChatTurns(projectKey, id);
-    setSessions((list) => { const out = list.filter((s) => s.id !== id); saveSessions(projectKey, out); return out; });
-    if (shownSession.current === id) createSession();
-    void deleting.then(
-      (done) => { if (!done.ok) setFollowUpError(t('projectMenu.deleteKept')); },
-      () => setFollowUpError(t('projectMenu.deleteKept')),
-    );
+    if (deleting.current || (sessionId && !documentReady) || running.has(id) || !sessions.some(s => s.id === id)) return false;
+    deleting.current = true;
+    void (async () => {
+      const current = shownSession.current === id;
+      // Release a nested document only after all pending editor saves have succeeded.
+      if (current) {
+        if (ownerId === project.id) {
+          const saves: Promise<void>[] = [];
+          window.dispatchEvent(new CustomEvent('openfilm:leave-document', { detail: saves }));
+          await Promise.all(saves);
+        }
+        const detail: { owner: string; conversation: string; result?: Promise<void> } = { owner: ownerId, conversation: '' };
+        window.dispatchEvent(new CustomEvent('openfilm:conversation-document', { detail }));
+        if (!detail.result) throw Error('编辑器尚未就绪');
+        await detail.result;
+      }
+      if (running.has(id)) throw Error('对话正在运行');
+      const done = await app.chat.deleteSession(projectKey, id);
+      if (done.cancelled) {
+        if (shownSession.current === id) showDocument(id);
+        return;
+      }
+      if (!done.archived) {
+        drafts.current.delete(id);
+        dropChatTurns(projectKey, id);
+      }
+      const list = loadSessions(projectKey);
+      const next = done.archived ? list.map(s => s.id === id ? { ...s, archived: true } : s) : list.filter(s => s.id !== id);
+      saveSessions(projectKey, next);
+      setSessions(next);
+      if (shownSession.current === id) switchSession(visibleSession(next, id));
+      if (!done.ok) setFollowUpError(t('projectMenu.deleteKept'));
+    })().catch((error) => {
+      if (shownSession.current === id) showDocument(id);
+      setFollowUpError(String(error));
+    }).finally(() => { deleting.current = false; });
     return true;
   };
   const shownSessions = React.useMemo(
-    () => (sessions.some((s) => s.id === sessionId) ? sessions : [{ ...newSession(), id: sessionId }, ...sessions]),
+    () => (!sessionId || sessions.some((s) => s.id === sessionId) ? sessions : [{ ...newSession(), id: sessionId }, ...sessions]),
     [sessions, sessionId],
   );
 
@@ -1520,19 +1548,52 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const live: Record<string, 'running' | 'waiting'> = {};
     for (const id of running) live[id] = waiting.has(id) ? 'waiting' : 'running';
     if (spendAsk && running.has(sessionId)) live[sessionId] = 'waiting';
-    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live) });
+    app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId || null, live) });
   }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
   React.useEffect(() => () => app.publishConversations(null), []);
+  React.useEffect(() => {
+    const receive = (event: Event) => {
+      const { path, session } = (event as CustomEvent<{ path: string; session: ProjectSessionItem }>).detail;
+      if (path !== projectKey || !/^order-[a-f0-9]{32}$/.test(session.id)) return;
+      const list = loadSessions(projectKey);
+      const old = list.find(s => s.id === session.id);
+      const next = old ? list.map(s => s.id === session.id ? { ...s, title: session.title, archived: session.archived } : s) : [session, ...list];
+      saveSessions(projectKey, next);
+      setSessions(next);
+    };
+    window.addEventListener('openfilm:delivery-session', receive);
+    return () => window.removeEventListener('openfilm:delivery-session', receive);
+  }, [projectKey]);
   const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
   selectFromNavigation.current = (id, message) => {
-    if (id === null) { if (!message || !blank) onNewSession(); if (message) setFirstMessage(message); }
-    else if (shownSessions.some(session => session.id === id)) onSelectSession(id);
+    if (id === null) { if (!sessionId || !message || !blank) onNewSession(); if (message) setFirstMessage(message); }
+    else if (shownSessions.some(session => session.id === id) || loadSessions(projectKey).some(s => s.id === id)) onSelectSession(id);
   };
   React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
   /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
      it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
   const [firstMessage, setFirstMessage] = React.useState<string | null>(null);
   const firstPlaced = React.useRef(false);
+  const suggestedDelivery = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const skill = skillListing?.delivery;
+    if (!skill || skill.project !== project.path || !chatRestored ||
+        !blank || firstMessage != null || suggestedDelivery.current === project.path) return;
+    // A new delivery already has a rough cut. The first conversation adopts its timeline.
+    if (!shownSession.current && !sessions.length) {
+      newConversation.current();
+      return;
+    }
+    if (!documentReady) return;
+    if ('unavailable' in skill) {
+      setFollowUpError('订单绑定的剪辑包装 Skill 已停用或版本有变化，请在工作台核对。');
+      return;
+    }
+    if (!composerRef.current || latestDraft.current.trim()) return;
+    suggestedDelivery.current = project.path;
+    composerRef.current.insertReference(skillPill(skill));
+    composerRef.current.insertText('请按这个 Skill 完成本单的剪辑包装，保留可编辑工程，供我审片。');
+  }, [skillListing, project.path, documentReady, chatRestored, blank, firstMessage, skillPill, sessions.length]);
   React.useEffect(() => {
     if (firstMessage == null || !documentReady || !chatRestored || !blank) return;
     if (!firstPlaced.current) { firstPlaced.current = true; composerRef.current?.setText(firstMessage); return; }
@@ -1709,6 +1770,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active, asset, resumeWaiting, stopTurn]);
+
+  React.useEffect(() => {
+    const start = () => { if (!shownSession.current) newConversation.current(); };
+    window.addEventListener('openfilm:create-conversation', start);
+    return () => window.removeEventListener('openfilm:create-conversation', start);
+  }, []);
+  if (!sessionId) return null;
 
   return (
     <ChatProjectContext.Provider value={projectKey}>

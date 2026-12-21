@@ -225,7 +225,7 @@ export const services = () => `Media services, each used with the person's own k
  * imports what services share from the public module (OpenFilm's own import it as `openfilm/service`) by its address.
  */
 const ADD_ONE = () => `A service not listed is added as a provider: ${join(addedDir(), '<id>', 'provider.mjs')}, whose default export is `
-  + `service({ ... }) imported from ${new URL('./providers/service.mjs', import.meta.url).href} (OpenFilm's own services import it as openfilm/service), `
+  + `service({ ... }) imported from ${new URL('./providers/service.mjs', import.meta.url).href} (CutFlow's own services import it as openfilm/service), `
   + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and CutFlow's own services do (each a plugin of ${pluginsDir()}: <id>/<id>.mjs), `
   + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
   + '(a header, the address), and its requests go through ctx.door (call does). Once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '

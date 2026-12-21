@@ -95,7 +95,12 @@ function resolve(group, cue) {
     fields(item, [...style, 'at']);
     const base = slots[Math.min(i, slots.length - 1)];
     const { at, ...overrides } = item;
-    check(Number.isFinite(at) && at >= cue.start && at < cue.end && item.role === base.role);
+    // WebVTT parses 02.280 as 2.2800000000000002. Compare at file precision.
+    const field = 'elements[' + i + '].';
+    if (!Number.isFinite(at) || ms(at) < ms(cue.start) || ms(at) >= ms(cue.end))
+      throw Error(JSON.stringify({ cueId: cue.id, field: field + 'at', expected: [ms(cue.start), ms(cue.end)], endExclusive: true, actual: at ?? null }));
+    if (item.role !== base.role)
+      throw Error(JSON.stringify({ cueId: cue.id, field: field + 'role', expected: base.role, actual: item.role ?? null }));
     return {
       ...base,
       row: repeat ? i : base.row,

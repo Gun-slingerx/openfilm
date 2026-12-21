@@ -75,7 +75,7 @@ export async function searchCommunity(/** @type {string} */ query, /** @type {Re
     const profiles = await Promise.all([...new Set([term, ...known])].map(async name => {
       const profile = await publicProfile(name, { timeoutMs: 1500 });
       return profile ? { ...profile, requested: name }
-        : names.has(name) ? { name, displayName: name === 'openfilm' ? 'OpenFilm' : name, avatar: null, requested: name } : null;
+        : names.has(name) ? { name, displayName: name === 'openfilm' ? 'CutFlow' : name, avatar: null, requested: name } : null;
     }));
     const ranked = profiles.flatMap(profile => {
       if (!profile) return [];

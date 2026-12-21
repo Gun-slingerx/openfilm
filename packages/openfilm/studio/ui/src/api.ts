@@ -30,8 +30,9 @@ export type Listing = { timelineMedia?: { owners?: Record<string,string>; hints?
 /** What the listed projects take on disk, the biggest first, in bytes: `clearable` is the cache that is made again when needed. */
 /** What OpenFilm takes on disk (studio/server/storage.mjs): each project by kind (`linked`: a folder elsewhere, opened in
     place), and CutFlow's other folders */
-export type ProjectUsage = { id: string; name: string; path: string; linked?: boolean; total: number; media: number; cache: number; clearable: number; history: number; talk: number };
+export type ProjectUsage = { deleted?: number; deletedCount?: number; temporary?: number; undo?: number; logs?: number; deduplicated?: number; proxies?: number; look?: number; expired?: number; id: string; name: string; path: string; linked?: boolean; total: number; media: number; cache: number; clearable: number; history: number; talk: number };
 export type StorageUsage = {
+  autoClean?: boolean;
   projects: ProjectUsage[]; total: number; clearable: number;
   places?: { saved: number; skills: number; app: number };
 };
@@ -143,7 +144,9 @@ export const api = {
   locations: () => call<StudioLocations>('locations'),
   /** the room every project takes and what of it is cache that can be cleared (studio/server/storage.mjs); cleared, the bytes that came back */
   storage: () => call<StorageUsage>('storage'),
-  clearStorage: () => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: {} }),
+  previewStorage: (expiredOnly: boolean) => call<{freed:number}>('storage/preview', {method:'POST', json:{expiredOnly}}),
+  storagePolicy: (enabled: boolean) => call<StorageUsage>('storage/policy', {method:'POST', json:{enabled}}),
+  clearStorage: (expiredOnly = false) => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: {expiredOnly} }),
   /** move the library to `path` (null: the default); with `move`, its projects go too (those that could not are in `failed`) */
   /** `failed`: projects that stay where they were; `left`: moved across disks, their old folder left there (the trash would not take it) */
   moveLibrary: (path: string | null, move: boolean) => call<StorageMove>('locations/projects', { method: 'PUT', json: { path, move } }).then((done) => {

@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     listMany: (projectIds) => ipcRenderer.invoke('desktop:conversations:list-many', { projectIds }),
     /* `message`: a new conversation's first message, sent by its chat as it opens (one begun where no project was open) */
     open: (projectId, sessionId, message) => ipcRenderer.invoke('desktop:conversations:open', { projectId, sessionId, ...(message ? { message } : {}) }),
+    onDelivery: on('desktop:conversations:delivery'),
     onSelect: on('desktop:conversations:select'),
     edit: (projectId, sessionId, edit) => ipcRenderer.invoke('desktop:conversations:edit', { projectId, sessionId, edit }),
     onEdit: on('desktop:conversations:edit'),

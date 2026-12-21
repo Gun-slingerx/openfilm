@@ -1,5 +1,5 @@
 // @ts-check
-import { conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
+import { attachDelivery, retireEmptyTimeline, conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
 import { openProject } from 'openfilm/plugin-server';
 import { readProjectSettings } from './project-settings.mjs';
 import { createHash } from 'node:crypto';
@@ -25,6 +25,16 @@ export function timelineRoutes(studio, busy = () => null) {
       const { enqueueAnalysis } = await import('./edit-plan.mjs');
       enqueueAnalysis(await timelineRoot(owner.root, owner.id), files, createHash('sha256').update(current.conversation).digest('hex'));
       return {queued:true};
+    },
+    'POST /projects/:project/retire-empty-conversation': async ({ params, req }) => {
+      const owner = await scope(params.project);
+      const { conversation } = await studio.readJson(req);
+      if (busy(params.project)) throw new studio.HttpError(409, 'Project busy');
+      return retireEmptyTimeline(owner.root, conversation);
+    },
+    'POST /projects/:project/attach-delivery': async ({ params, req }) => {
+      const { conversation, timeline, select } = await studio.readJson(req);
+      return attachDelivery((await scope(params.project)).root, conversation, timeline, select === true);
     },
     'POST /projects/:project/conversation-document': async ({ params, req }) => {
       const owner = await scope(params.project);

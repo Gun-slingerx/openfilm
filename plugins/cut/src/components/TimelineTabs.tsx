@@ -150,17 +150,24 @@ export function TimelineTabs({ projectId, beforeLeave }: {
       </form>
       <button type="button" className={button} disabled={busy} onClick={() => void run(() => create(index.active))}>复制当前时间线</button>
       <div className="mt-2 max-h-64 overflow-y-auto">
-        {index.timelines.map((entry) => <div key={entry.id} className="flex items-center justify-between gap-1 text-xs">
+        {live.map((entry) => <div key={entry.id} className="flex items-center justify-between gap-1 text-xs">
           <button type="button" className={`${button} min-w-0 truncate text-left`} disabled={busy} onClick={() => void run(async () => {
-            if (entry.deleted) await patch(entry.id, { deleted: false });
             hide(closed.filter((x) => x !== entry.id));
             await open(entry.id);
-          })}>{entry.deleted ? '恢复：' : ''}{entry.name}</button>
-          {!entry.deleted && <>
+          })}>{entry.name}</button>
+
             <button type="button" className={button} disabled={busy || entry.id === index.active} title="关闭标签，保留时间线" onClick={() => hide([...closed, entry.id])}>隐藏</button>
             <button type="button" className={button} disabled={busy || live.length < 2} onClick={() => void run(() => remove(entry))}>删除</button>
-          </>}
         </div>)}
+        {index.timelines.length > live.length && <details className="mt-2 border-t border-[var(--border)] pt-2 text-xs">
+          <summary className="cursor-pointer">时间线回收站（{index.timelines.length - live.length}）</summary>
+          {index.timelines.filter(entry => entry.deleted).map(entry =>
+            <button key={entry.id} type="button" className={`${button} block w-full truncate text-left`} title={entry.id} disabled={busy} onClick={() => void run(async () => {
+              await patch(entry.id, { deleted: false });
+              hide(closed.filter(x => x !== entry.id));
+              await open(entry.id);
+            })}>恢复：{entry.name}</button>)}
+        </details>}
       </div>
       <p className="mt-2 text-xs opacity-60">共享素材，各自保存剪辑、预览和撤销记录。右击标签可重命名或删除；至少保留一条时间线。</p>
     </div>}

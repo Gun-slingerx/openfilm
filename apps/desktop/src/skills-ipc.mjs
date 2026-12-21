@@ -35,6 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { FILTERED_AGENTS, MCP_AGENTS, ownMcpServers, ownSkills, skillStore } from './agent-skills.mjs';
 import { loginShellVariables } from './environment.mjs';
+import { deliverySelection } from './workbench-skills.mjs';
 
 const require = createRequire(import.meta.url);
 /* by their file URLs: import() takes no Windows path (`D:\…`) */
@@ -85,9 +86,12 @@ export function registerSkillsIpc(ipcMain, { trusted, projects, dataDir, mine, p
   handle('desktop:skills:list', async ({ project: path, agent }) => {
     const cwd = await project(path);
     const allowed = new Set(store.allowed(agent));
+    const { usable } = await offered(cwd);
+    const delivery = await deliverySelection(dataDir, cwd, usable);
     return {
       /* installed and on (Studio's Skills) */
-      openfilm: (await offered(cwd)).usable.map(shown),
+      openfilm: usable.map(shown),
+      ...(delivery ? { delivery: { ...delivery, project: cwd } } : {}),
       own: { agent, filtered: FILTERED_AGENTS.includes(agent), skills: (await agentOwn(agent, cwd)).map((s) => ({ name: s.name, description: s.description, folder: s.folder, allowed: allowed.has(s.name) })) },
       mine,
     };

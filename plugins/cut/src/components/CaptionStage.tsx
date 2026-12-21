@@ -34,7 +34,8 @@ const SNAP_PX = 6;
 /** The words' size a corner can make (cqmin). */
 const SIZE_MIN = 1, SIZE_MAX = 30;
 
-export function CaptionStage({ editor, previewRef, projectId, stage, timeMs, onPick, onPause }: {
+export function CaptionStage({ onEditCaption, editor, previewRef, projectId, stage, timeMs, onPick, onPause }: {
+  onEditCaption?: import('./CaptionGroupEditor').EditCaption;
   editor?: GroupEditor;
   previewRef: React.RefObject<PreviewHandle | null>;
   projectId: string;
@@ -241,7 +242,22 @@ export function CaptionStage({ editor, previewRef, projectId, stage, timeMs, onP
         const key = `${cue.src}#${cue.id}`;
         const r = asHeld(cue);
         return (
-          <React.Fragment key={key}>
+          <div key={key} className="contents" onDoubleClick={ev => {
+            if (cue.locked || !box.current || !onEditCaption) return;
+            ev.stopPropagation();
+            const b = box.current.getBoundingClientRect();
+            const x = (ev.clientX-b.left)*stage.w/b.width, y = (ev.clientY-b.top)*stage.h/b.height;
+            // The cue box spans the longest row. Prefer the clicked row even beside a short label.
+            let i = -1, nearest = Infinity;
+            cue.parts?.forEach((p, index) => {
+              if (!p) return;
+              const dx = Math.max(p.x - x, x - p.x - p.w, 0);
+              const dy = Math.max(p.y - y, y - p.y - p.h, 0);
+              const distance = dy * (stage.w + 1) + dx;
+              if (distance < nearest) { nearest = distance; i = index; }
+            });
+            onEditCaption(cue,i,ev.clientX,ev.clientY);
+          }}>
             {picked && activePart(cue)>=0 && <div data-caption-hit={cue.id} className="pointer-events-auto absolute" style={at(cue.text)}
               onPointerDown={ev=>{ev.stopPropagation();editor?.select(-1)}}/>}
             <div data-caption-hit={cue.id} role="presentation"
@@ -252,12 +268,6 @@ export function CaptionStage({ editor, previewRef, projectId, stage, timeMs, onP
             {picked && !cue.locked ? (
               /* the frame every picked thing has: its corners scale, its sides stretch, its middle moves */
               <div data-caption-hit={cue.id} className="pointer-events-auto absolute inset-0" style={{ pointerEvents: 'none' }}
-              onDoubleClick={ev=>{
-                if (!picked || !editor || !cue.parts || !box.current) return;
-                const b=box.current.getBoundingClientRect();
-                const x=(ev.clientX-b.left)*stage.w/b.width,y=(ev.clientY-b.top)*stage.h/b.height;
-                editor.select(cue.parts.findIndex(p=>p&&x>=p.x&&x<=p.x+p.w&&y>=p.y&&y<=p.y+p.h));
-              }}
                 onPointerDown={(e) => {
                   const el = (e.target as Element).closest('[data-layer-kind]');
                   const kind = el?.getAttribute('data-layer-kind');
@@ -273,7 +283,7 @@ export function CaptionStage({ editor, previewRef, projectId, stage, timeMs, onP
                 </div>
               </div>
             ) : null}
-          </React.Fragment>
+          </div>
         );
       })}
     </div>

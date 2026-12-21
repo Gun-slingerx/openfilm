@@ -108,7 +108,7 @@ interface AppBridge {
     load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
     saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
-    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
+    deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; archived?: boolean; cancelled?: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
     /** `since`: where an earlier read stopped (its `at`): only what was written after; nothing new, `{ same: true }` */
     usage?(project: string, turnId: string): Promise<{ input: number; output: number; cached: number; requests: number; partial: boolean }>;
@@ -181,6 +181,7 @@ export interface OwnSkill { name: string; description: string; folder: string; a
 
 export interface SkillListing {
   openfilm: SkillInfo[];
+  delivery?: { project: string } & ({ unavailable: true } | { name: string; title: string; description: string });
   /** `filtered`: the agent's own are hidden unless let in; otherwise it has them all, as in its own terminal */
   own: { agent: string; filtered: boolean; skills: OwnSkill[] };
   /** the person's own skills folder */

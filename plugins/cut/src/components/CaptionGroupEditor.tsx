@@ -1,5 +1,5 @@
 import React from 'react';
-import { cuePlain, type Vtt, type VttCue } from '@openfilm/film/page';
+import { setCueText, cuePlain, type Vtt, type VttCue } from '@openfilm/film/page';
 import { captionTrackNow, writeCaptionTrack } from '../lib/caption-tracks';
 import { cueClipId } from '../lib/caption-blocks';
 import {
@@ -16,7 +16,9 @@ import {
 } from '../lib/caption-group-edit';
 import type { ClipLanes } from './Timeline';
 
+export type EditCaption = (cue: {src:string; id:string}, index:number, x:number, y:number) => void;
 type Options = {
+  editText?: EditCaption;
   projectId: string;
   src: string;
   id: string;
@@ -25,7 +27,7 @@ type Options = {
   seek: (ms: number) => void;
   error: (s: string) => void;
 };
-export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }: Options) {
+export function useGroupEditor({ editText, projectId, src, id, vtt, locked, seek, error }: Options) {
   const key = JSON.stringify([projectId, src, id]);
   const [state, set] = React.useState({ key, index: -1, expanded: true, setup: false });
   const current = state.key === key ? state : { key, index: -1, expanded: true, setup: false };
@@ -34,14 +36,14 @@ export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }:
   const group = React.useMemo(() => (cue && vtt ? groupOf(vtt, cue) : undefined), [cue, vtt]);
   if (!cue || !vtt) return null;
   const index = group?.elements[current.index] ? current.index : -1;
-  const save = async (make: () => Vtt) => {
+  const save = async (make: () => Vtt, label = 'plugin.cut.captionTrack.stepLook') => {
     if (locked || busy.current || captionTrackNow(projectId, src) !== vtt) {
       error('字幕已变化或正在保存，请重试');
       return false;
     }
     busy.current = true;
     try {
-      const why = await writeCaptionTrack(projectId, src, make(), 'plugin.cut.captionTrack.stepLook');
+      const why = await writeCaptionTrack(projectId, src, make(), label);
       if (why) {
         error(why);
         return false;
@@ -65,6 +67,10 @@ export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }:
     }
   };
   const toggle = () => set({ ...current, expanded: !current.expanded });
+  const edit = (i:number, event:React.MouseEvent) => {
+    event.stopPropagation();
+    if (!locked) editText?.({src,id},i,event.clientX,event.clientY);
+  };
   const lanes: ClipLanes | null =
     group && current.expanded
       ? {
@@ -74,6 +80,7 @@ export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }:
             <button
               type="button"
               key={i}
+              onDoubleClick={event => edit(i,event)}
               onClick={() => select(i, true)}
               className="block h-6 w-full truncate px-2 text-left text-[11px]"
             >
@@ -86,6 +93,7 @@ export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }:
                 key={key + i}
                 {...{ cue, group, i, px, locked }}
                 selected={index === i}
+                edit={event => edit(i,event)}
                 pick={() => select(i, true)}
                 commit={(offset) => void part(i, { offset })}
               />
@@ -94,6 +102,14 @@ export function useGroupEditor({ projectId, src, id, vtt, locked, seek, error }:
       : null;
   return {
     key,
+    editWords: (words: string[]) => save(() => {
+      const next = setCueText(vtt, id, words.join(''));
+      if (!group) return next;
+      const updated = next.cues.find(c => c.id === id)!;
+      return replaceGroup(next, updated, {
+        ...group, elements: group.elements.map((e, j) => ({ ...e, text: words[j]! })),
+      });
+    }, 'plugin.cut.captionTrack.stepText'),
     applyTemplate: async (draft: Group) => {
       const ok = await save(() => replaceGroup(vtt, cue, draft));
       if (ok) set({ key, index: -1, expanded: true, setup: false });
@@ -127,6 +143,7 @@ function TimingBar({
   px,
   locked,
   selected,
+  edit,
   pick,
   commit,
 }: {
@@ -136,6 +153,7 @@ function TimingBar({
   px: number;
   locked: boolean;
   selected: boolean;
+  edit: (event:React.MouseEvent) => void;
   pick: () => void;
   commit: (offset: number) => void;
 }) {
@@ -148,6 +166,7 @@ function TimingBar({
       type="button"
       title={e.text + ' · 拖动调整入场时间'}
       data-group-time={i}
+      onDoubleClick={edit}
       className="absolute truncate rounded px-1 text-left text-[11px] text-white"
       style={{
         left: (cue.start + at) * 1000 * px,
@@ -170,7 +189,7 @@ function TimingBar({
       onPointerUp={(ev) => {
         ev.stopPropagation();
         if (drag.current === null) return;
-        const offset = timing(group, cue, i, e.offset + (ev.clientX - drag.current) / (1000 * px));
+        const offset = Math.abs(ev.clientX - drag.current) < 3 ? e.offset : timing(group, cue, i, e.offset + (ev.clientX - drag.current) / (1000 * px));
         drag.current = null;
         set(null);
         if (offset !== e.offset) commit(offset);
@@ -395,21 +414,6 @@ export function GroupPanel({ editor, sound, tab = '布局' }: { editor: Editor; 
         {tab === '文字' &&
           (el ? (
             <>
-              <input
-                aria-label="元素文字"
-                className={field}
-                key={el.text}
-                defaultValue={el.text}
-                maxLength={120}
-                onKeyDown={(ev) => {
-                  if (ev.key === 'Enter') ev.currentTarget.blur();
-                }}
-                onBlur={(ev) => {
-                  const input = ev.currentTarget;
-                  if (!input.value.trim() || /[<>]/.test(input.value)) input.value = el.text;
-                  else if (input.value !== el.text) part(i, { text: input.value });
-                }}
-              />
               <select
                 className={field}
                 aria-label="字体"

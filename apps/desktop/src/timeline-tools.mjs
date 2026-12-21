@@ -24,7 +24,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
       throw Error('请等待上一份剪辑方案完成。');
     }
     work.set(lease, { turn, cwd, command, write, start: Date.now() });
-    return { cwd, lease, mode: turn.mode, scope: turn.scope, limit: applied >= 1 + max };
+    return { cwd, lease, mode: turn.mode, scope: turn.scope, localFailures: turn.localFailures.get(cwd) ?? 0, limit: applied >= 1 + max };
   }
   function idle() {
     // A cancelled CLI process may have died before its finally block ran.
@@ -41,18 +41,20 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     work.clear();
     turn = {
       mode: ['fast','standard','detailed'].includes(meta?.editMode) ? meta.editMode : null,
-      scope: createHash('sha256').update(String(conversation)).digest('hex'), applied:new Map(),
+      scope: createHash('sha256').update(String(conversation)).digest('hex'), applied:new Map(), localFailures:new Map(),
       base: doc?.id && doc.path && resolve(doc.path) === resolve(cwd) && meta.sessionId === conversation
         ? '/api/plugins/film/projects/' + encodeURIComponent(doc.id) + '/timelines' : null,
       fixed: !!meta?.fixedTarget, snapshots: new Map(), binding: null,
     };
   }
-  async function dispatch({ action, id, ids, binding, lease, pid, command, applied }) {
+  async function dispatch({ action, id, ids, binding, lease, pid, command, applied, outcome }) {
     if (action === 'release') {
       const job = work.get(lease);
       if (job && job.turn === turn) {
         if (applied === true && job.write) turn.applied.set(job.cwd,(turn.applied.get(job.cwd) ?? 0)+1);
-        record({action:'tool-time',command:job.command,ms:Date.now()-job.start,applied:applied === true});
+        if (job.write && outcome === 'local-failed') turn.localFailures.set(job.cwd,(turn.localFailures.get(job.cwd) ?? 0)+1);
+        if (job.write && applied) turn.localFailures.delete(job.cwd);
+        record({action:'tool-time',command:job.command,...(outcome ? {outcome} : {}),ms:Date.now()-job.start,applied:applied === true});
       }
       work.delete(lease);
       leases.delete(lease);

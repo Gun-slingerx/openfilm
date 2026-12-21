@@ -663,6 +663,7 @@ export interface TimelineProps {
   onCompound?: (blocks: readonly TimelineBlock[]) => void;
   onUncompound?: (block: TimelineBlock) => void;
   /** A compound clip double-clicked: its film opened to edit. */
+  onEditCaption?: import('./CaptionGroupEditor').EditCaption;
   onEnterCompound?: (block: TimelineBlock) => void;
   /** Editing a compound clip's film: the way back to the film it is in, said on the toolbar. */
   crumb?: { outer: string; name: string; onBack: () => void } | null;
@@ -1035,6 +1036,7 @@ export const Timeline = React.memo(function Timeline({
   onCompound,
   onUncompound,
   onEnterCompound,
+  onEditCaption,
   crumb,
   cover,
   onCopy,
@@ -3663,6 +3665,11 @@ export const Timeline = React.memo(function Timeline({
                 title={trouble ? `${blockTitleOf(block)}\n${t(trouble === 'length' ? 'plugin.cut.timeline.noLengthHint' : trouble === 'missing' ? 'plugin.cut.timeline.mediaMissingHint' : trouble === 'waiting' ? 'plugin.cut.timeline.mediaWaitingHint' : trouble === 'decode' ? 'plugin.cut.timeline.mediaCannotPlay' : 'plugin.cut.timeline.mediaReconnecting')}` : compound && onEnterCompound ? `${blockTitleOf(block)}\n${t('plugin.cut.timeline.compoundOpenHint')}` : blockTitleOf(block)}
                 onDoubleClick={(e) => {
                   if (track.locked || mode === 'split') return;
+                  if (block.cue && onEditCaption) {
+                    e.stopPropagation();
+                    onEditCaption(block.cue, -1, e.clientX, e.clientY);
+                    return;
+                  }
                   /* a compound clip opens: its own film, edited as any (a breadcrumb leads back) */
                   if (onEnterCompound && compound) {
                     e.stopPropagation();
@@ -4077,7 +4084,7 @@ export const Timeline = React.memo(function Timeline({
     openBlockMenu, openLaneMenu, onEditBlocks, collapseIfClick, selectOne, setSelected, clipElements, thumbWindow, thumbZoom, view.width,
     chatClip, chatDraft, placedOf, pickForTrim, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
-    nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
+    nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, onEditCaption, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
     movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop,
   ]);
 
