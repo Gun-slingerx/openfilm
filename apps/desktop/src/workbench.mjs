@@ -13,11 +13,12 @@ export function storageUrl(input) {
   const url = new URL(input);
   if (
     url.origin !== 'https://cutflow-public-assets-20261105.oss-cn-heyuan.aliyuncs.com' ||
+    // Mini uploads may retain the .parts2 or .parts4 layout marker after OSS merges the file.
     // OSS signs both literal and percent-encoded separators. Validate the key without rewriting the URL.
     url.username ||
     url.password ||
     url.hash ||
-    !/^\/editing\/v1\/[a-f0-9]{32}\/[a-f0-9]{32}\.(?:mp4|mov|m4v|jpg|jpeg|png|webp)$/.test(
+    !/^\/editing\/v1\/[a-f0-9]{32}\/[a-f0-9]{32}(?:\.parts[24])?\.(?:mp4|mov|m4v|jpg|jpeg|png|webp)$/.test(
       decodeURIComponent(url.pathname)
     )
   )
@@ -112,6 +113,8 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
     const root = join(dir, 'Delivery', job.project);
     const call = (action, payload = {}) => api(action, { id: job.id, attempt: job.attempt, ...payload });
     const timer = setInterval(() => call('beat').catch(() => controller.abort()), 25000);
+    let failure = 'PROJECT_FAILED · 无法准备剪辑工程';
+    let index = 0;
     try {
       const { assemble, renderJob } = await import('./workbench-film.mjs');
       if (job.state === 'modifying') {
@@ -119,6 +122,7 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
           throw Error('cancel');
         signal.throwIfAborted();
         await call('beat');
+        failure = 'OPEN_FAILED · 无法打开订单工程';
         await showProject(root, job);
         return await call('opened');
       }
@@ -127,23 +131,39 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
         await mkdir(root);
         if (job.style.skill) await bindDeliverySkill(root, job.style.skill, env);
         const clips = [];
-        for (const asset of job.files) {
+        for (const [position, asset] of job.files.entries()) {
+          index = position + 1;
+          failure = 'ASSET_SOURCE_FAILED · 无法获取素材信息';
           const a = await call('source', { asset });
           if (
             !['mp4', 'mov', 'm4v', 'jpg', 'jpeg', 'png', 'webp'].includes(a.ext) ||
             !['video', 'image', 'reference'].includes(a.kind)
           )
             throw Error('source');
-          const name = a.kind + '-' + job.files.indexOf(asset) + '.' + a.ext;
-          const res = await fetch(storageUrl(a.url), {
+          const name = a.kind + '-' + position + '.' + a.ext;
+          failure = 'ASSET_URL_INVALID · 素材下载地址格式不兼容';
+          const url = storageUrl(a.url);
+          failure = 'ASSET_DOWNLOAD_FAILED · 素材下载失败';
+          const res = await fetch(url, {
             signal: AbortSignal.any([signal, AbortSignal.timeout(1800000)]),
             redirect: 'error',
           });
-          if (!res.ok || Number(res.headers.get('content-length')) !== a.size) throw Error('source');
+          if (!res.ok) {
+            failure += '（HTTP ' + res.status + '）';
+            await res.body?.cancel();
+            throw Error('source');
+          }
+          if (Number(res.headers.get('content-length')) !== a.size) {
+            failure = 'ASSET_SIZE_MISMATCH · 素材大小与订单不符';
+            await res.body?.cancel();
+            throw Error('incomplete');
+          }
           await pipeline(res.body, createWriteStream(join(root, name), { flags: 'wx' }), { signal });
           if ((await stat(join(root, name))).size !== a.size) throw Error('incomplete');
           if (a.kind === 'video') clips.push(name);
         }
+        index = 0;
+        failure = 'EDIT_FAILED · 视频剪辑失败，请检查媒体格式和 FFmpeg';
         const skill = job.style.skill;
         const preset = skill ? skill.title + ' · ' + skill.uid + ' · ' + skill.digest.slice(0, 8) : job.style.preset;
         await writeFile(join(root, '剪辑要求.txt'), [job.style.name, preset, notes].join('\n'), {
@@ -152,12 +172,17 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
         await assemble(root, clips, job.style, signal, env);
       }
       if (job.state === 'exporting' && !job.approved) throw Error('revision');
+      failure = 'PROJECT_FAILED · 无法载入订单时间线';
       const document = prepareProject ? await prepareProject(job) : root;
+      failure = 'RENDER_FAILED · 视频渲染失败';
       await renderJob(
         document,
         job.state === 'exporting' ? job.approved : null,
         signal,
-        (path, hash) => upload(path, hash, call, signal),
+        (path, hash) => {
+          failure = 'UPLOAD_FAILED · ' + (job.state === 'exporting' ? '成片' : '审片视频') + '上传失败';
+          return upload(path, hash, call, signal);
+        },
         env
       );
     } catch (e) {
@@ -165,12 +190,17 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
         reason: e.message === 'revision' ? 'revision' : 'execution',
         error:
           e.message === 'skill-unavailable'
-            ? '本机 Skill 版本已变化，请刷新目录并检查绑定'
+            ? 'SKILL_UNAVAILABLE · 本机 Skill 版本已变化，请刷新目录并检查绑定'
             : e.message === 'revision'
             ? '工程内容变化，请重新审片'
             : e.message === 'cancel'
             ? '本机取消打开'
-            : '执行失败，请核查素材、渲染环境和连接',
+            : signal.aborted
+            ? 'TASK_INTERRUPTED · 任务已停止或与工作台失去连接'
+            : ['ENOSPC', 'EACCES', 'EROFS'].includes(e.code)
+            ? 'LOCAL_WRITE_FAILED · 请检查本机磁盘空间与工程目录权限'
+            : (index ? '第 ' + index + ' 个素材 · ' : '') +
+              (e.message === 'incomplete' ? 'ASSET_SIZE_MISMATCH · 素材下载不完整' : failure),
       });
       throw e;
     } finally {
