@@ -33,6 +33,7 @@ import { translate } from '@/i18n';
 import { isEmptyBackgroundTurn, opensUnprompted } from '@/lib/unprompted';
 import { baseName, titleFile } from '@/lib/step-file';
 import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
+import { speechProgress } from '@/lib/speech-edit';
 import {
   desktopBridge,
   type LocalAgentAnswer,
@@ -374,7 +375,12 @@ export class LocalAgentTurn {
         { locations: u.locations, content: u.content },
       )?.detail;
     }
-    if (kind === 'tool_call_update') this.refineAct(update);
+    const speech = this.agent === 'deepseek' && (kind === 'tool_call' || kind === 'tool_call_update')
+      ? speechProgress(update._meta) : undefined;
+    if (kind === 'tool_call_update') {
+      this.refineAct(update);
+      if (speech) this.patchItem(`act:${callId}`, { speech });
+    }
     if (!event) { if (closed || kind === 'tool_call_update') this.emit(); return; }
     if (event.type === 'agent-text') {
       const full = (this.partText.get(this.part) ?? '') + event.text;
@@ -383,6 +389,7 @@ export class LocalAgentTurn {
     }
     this.items = reduceTranscript(this.items, event);
     if (event.type === 'agent-act') {
+      if (speech) this.patchItem(`act:${event.callId}`, { speech });
       const detail = this.pendingDetail;
       this.pendingDetail = undefined;
       if (detail) this.patchItem(`act:${event.callId}`, { detail });
@@ -844,6 +851,20 @@ export async function runLocalAgentTurn({
 }): Promise<{ stopReason: string; lastTurnId: string }> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) throw new Error('This needs the CutFlow Mac app.');
+  // A saved engine checkpoint belongs to the original turn, independent of the
+  // Harness session. Only the engine may handle its continuation, even if the
+  // selected model or route changes while the turn is stopped.
+  const speech = meta?.speech;
+  const row = meta?.turn as Turn | undefined;
+  const engineResume = agent === 'deepseek' && meta?.agent === agent && meta.recovery && !meta.handoff
+    && row?.id === turn.turnId && row.sessionId === conversation && !('forkOf' in row)
+    && meta.turnId === turn.turnId && meta.sessionId === conversation && !images?.length
+    && speech && !speech.hasReferences && !speech.folderBatch
+    && turn.items.some(item => item.kind === 'act' && item.speech?.stage);
+  if (meta && engineResume) {
+    meta = { ...meta, speech: { ...speech, engineResume: true } };
+    text = speech.request;
+  }
   listen();
   turns.set(turn.turnId, turn);
   current = turn;
@@ -860,7 +881,7 @@ export async function runLocalAgentTurn({
     sessions.set(sessionKey, session);
     tellContext();
     /* its session of this conversation not taken up again: a new one, told what was said so far, and the person told */
-    if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
+    if (!engineResume && resume && (!started.info.resumed || started.info.sessionId !== resume)) {
       if (meta?.recovery && !meta.handoff) {
         sessions.delete(sessionKey);
         await bridge.close(started.key).catch(() => {});

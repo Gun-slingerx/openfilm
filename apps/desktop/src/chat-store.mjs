@@ -39,6 +39,7 @@
  * served. Reads no Electron module, so `node --test` can use it.
  */
 import { createHash } from 'node:crypto';
+import { uniqueModelCalls } from './turn-usage.mjs';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { PROJECT_DIR, settleEarlierDir } from 'openfilm/kernel/project-folder';
@@ -326,13 +327,13 @@ export function readLog(project, turnId, { since = null, calls: withCalls = true
   const callsAt = modelFound
     ? eachLine(model, onwardCalls ? since.calls : 0, modelSize, (text) => {
       const call = readLine(text);
-      if (!call) return;
+      if (!call) { callsCut = true; return; }
       if (call.kind === 'cut') callsCut = true;
       else calls.push(call);
     })
     : 0;
   return {
-    file, cut, whole, events, calls, callsWhole: !onwardCalls, callsCut,
+    file, cut, whole, events, calls, callsWhole: !onwardCalls, callsCut: callsCut || callsAt < modelSize,
     at: { events: eventsAt, calls: callsAt, callsFile: modelId },
   };
 }
@@ -487,27 +488,46 @@ export function loggedBlocks(project, blocks) {
 }
 
 /**
- * Write a turn's model requests whole (lines as agent-records.mjs compactCalls makes them), in place of any before:
- * each line as openLog keeps it, and none past MODEL_LOG_MAX (a `cut` line says how many were left out).
+ * A fresh snapshot normally replaces the old one. A recorded agent or direct API
+ * segment instead merges with the preceding attempts of the same logical turn.
+ * Writers for one turn are serialized by local-agents-ipc.
  */
-export function writeModelLog(project, turnId, lines) {
+export function writeModelLog(project, turnId, lines, { merge = false } = {}) {
   if (typeof turnId !== 'string' || !ID.test(turnId)) return;
   const dir = logsDir(project);
   mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${fileOf(turnId)}.model.jsonl`);
+  if (merge) {
+    const old = [];
+    const length = statOf(file)?.size ?? 0;
+    let cut = false;
+    if (length) {
+      const end = eachLine(file, 0, length, (text) => {
+        try {
+          const call = JSON.parse(text);
+          if (!call || call.kind === 'cut') cut = true;
+          else old.push(call);
+        } catch { cut = true; }
+      });
+      if (end < length) cut = true;
+    }
+    lines = uniqueModelCalls([...old, ...lines]);
+    if (cut) lines.push({ kind: 'cut', t: Date.now(), max: MODEL_LOG_MAX });
+  }
   const kept = [];
   let size = 0;
   for (const [i, call] of lines.entries()) {
     /* a request longer than a string can be (RangeError) is past MODEL_LOG_MAX too */
     let line = null;
     try { line = keptLine(project, JSON.stringify(call)); } catch (e) { if (!(e instanceof RangeError)) throw e; }
-    if (line == null || size + line.length > MODEL_LOG_MAX) {
+    if (line == null || size + Buffer.byteLength(line) + 1 > MODEL_LOG_MAX) {
       kept.push(JSON.stringify({ t: Date.now(), kind: 'cut', max: MODEL_LOG_MAX, dropped: lines.length - i }));
       break;
     }
     kept.push(line);
-    size += line.length + 1;
+    size += Buffer.byteLength(line) + 1;
   }
-  writeAtomic(join(dir, `${fileOf(turnId)}.model.jsonl`), kept.map((line) => `${line}\n`).join(''));
+  writeAtomic(file, kept.map((line) => `${line}\n`).join(''));
 }
 
 /**

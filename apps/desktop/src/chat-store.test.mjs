@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { agentSessionsDir, attachmentsDir, chatDir, conversationFiles, deleteConversation, describePaths, dropSession, loadChat, logsDir, openLog, readLog, readSessions, refsDir, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
@@ -397,4 +397,22 @@ test('a conversation deleted goes to the trash file by file, a file the trash re
   ]);
   assert.equal(all.trashed.length, 8);
   assert.deepEqual(readSessions(dir).sessions, []);
+});
+
+test('batch model records merge by identity, with damaged or truncated segments still marked incomplete', (t) => {
+  const dir = project(), turnId = 'local:batch';
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const direct = recordId => ({
+    recordId, stage: 'route', startedAt: 100, ms: 1, messages: [], answer: { usage: { input: 2, output: 3 } },
+  });
+  writeModelLog(dir, turnId, [direct('a'), direct('b')], { merge: true });
+  const file = join(logsDir(dir), 'local-batch.model.jsonl');
+  writeFileSync(join(logsDir(dir), 'local-batch.jsonl'), '{"kind":"prompt","t":1}\n');
+  appendFileSync(file, '{"bad":');
+  assert.equal(readLog(dir, turnId).callsCut, true);
+  writeModelLog(dir, turnId, [direct('b'), direct('c')], { merge: true });
+  writeModelLog(dir, turnId, [direct('c')], { merge: true });
+  const log = readLog(dir, turnId);
+  assert.equal(log.callsCut, true);
+  assert.deepEqual(log.calls.map(c => c.recordId), ['a', 'b', 'c']);
 });

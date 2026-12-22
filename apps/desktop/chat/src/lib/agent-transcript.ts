@@ -42,6 +42,8 @@ export interface TranscriptItem {
    * sources only: that is the user's own agent working in the user's own folder.
    */
   detail?: string;
+  /** Last CutFlow speech engine checkpoint for this call, shared by the live row and saved history. */
+  speech?: import('./speech-edit').SpeechProgress;
   /** The plan checklist (each ACP plan update is the whole list, replaced in place). */
   plan?: TranscriptPlanEntry[];
   /** The `chat.ask` row: the question and options the agent stopped to ask. */

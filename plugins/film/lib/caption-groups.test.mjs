@@ -88,7 +88,7 @@ test('film seek lays out staged parts once and never renders the fallback twice'
   const dir = await mkdtemp(join(tmpdir(), 'of-group-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const v = track();
-  writeGroups(v, [group], true);
+  writeGroups(v, [{ ...group, recall: { text: '2104', index: 1, sync: true } }], true);
   await writeFile(join(dir, 'zh.vtt'), writeVtt(v));
   await writeFile(
     join(dir, 'bg.html'),
@@ -120,8 +120,12 @@ test('film seek lays out staged parts once and never renders the fallback twice'
     const [label, number, suffix] = full[0];
     assert.equal(number.y - label.y - label.height, 8);
     assert.equal(suffix.x - number.x - number.width, 3);
+    const priorVisible = () => s.film.page.evaluate(() => +document.querySelector('[data-recall]').style.opacity > 0);
+    assert.equal(await priorVisible(), true);
     assert.deepEqual(await at(3.6), [[label]]);
+    assert.equal(await priorVisible(), false);
     assert.deepEqual(await at(4.65), [[label, number]]);
+    assert.equal(await priorVisible(), true);
     assert.deepEqual(await at(5.83), []);
     assert.deepEqual(await at(6.3), [[]]);
     assert.deepEqual(await at(5.3), full);

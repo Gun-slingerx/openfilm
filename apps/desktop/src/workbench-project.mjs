@@ -54,3 +54,10 @@ export async function deliveryProject(dir, job, api, select = false) {
   saveSessions(owner, record);
   return { root, project, session };
 }
+
+/** Only the workbench conversation is a navigation target. The packaging folder stays private. */
+export async function openDeliveryConversation(dir, job, api, announce, open) {
+  const { project, session } = await deliveryProject(dir, job, api, true);
+  announce(project, session);
+  if (!await open({ projectId: project.id, sessionId: session.id })) throw Error('Cannot open order conversation');
+}

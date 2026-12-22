@@ -11,7 +11,14 @@ import { writeModelLog } from './chat-store.mjs';
 const { agent, sessionId, cwd, turnId, from, to, env, agentLog } = workerData;
 try {
   const found = agentRecordCalls({ agent, sessionId, cwd, from, to, env, log: agentLog });
-  if (found?.calls.length) writeModelLog(cwd, turnId, [...(workerData.prefixCalls ?? []), ...compactCalls(found.calls)]);
+  if (found?.calls.length) {
+    const calls = compactCalls(found.calls);
+    // A second pass over a completed window must not charge that segment again.
+    for (const [i, call] of calls.entries()) {
+      if (!call.answer?.usageId) call.recordId = JSON.stringify([agent, sessionId, from, to, i]);
+    }
+    writeModelLog(cwd, turnId, [...(workerData.prefixCalls ?? []), ...calls], { merge: true });
+  }
   parentPort?.postMessage({ ok: true });
 } catch (e) {
   parentPort?.postMessage({ error: e instanceof Error ? e.message : String(e) });

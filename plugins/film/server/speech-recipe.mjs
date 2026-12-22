@@ -4,7 +4,7 @@ import { kindOf } from '../lib/film-doc.mjs';
 import { transcript } from './media-analysis.mjs';
 import { resolveTracks } from './edit-checks.mjs';
 
-export const recipeGuide = `Shortcut for a talking-head edit: submit {"base":"...","analysis":"...","recipe":{"keep":[["clipId",0,5]],"captions":"transcript","replace":[[0,"corrected text"]],"picks":[{"cueIndex":1,"focus":"关键词"}],"sounds":[[1,"assets/pop.wav",0.25,0]]},"checks":[1]} via edit-plan --plan -. Omit unused fields. Keep uses source seconds. Captions = "transcript" for complete retained sentences or explicit finished [[start,end,text]] for resegmentation. replace, picks and sounds use zero-based FINISHED cue indices. sounds=[cueIndex,file,gain 0..1,optional offset seconds]. Optional gain (absolute 0..1 on retained video clips, requires keep), styles,regions,profile (speech, zhugo-nongji-koubo, mago-nongji-koubo or zhaojie-nongji-koubo), mainIndex and captionIndex. Use picks:[] for automatic group matches. For manual groups, detached audio or extra tracks use native tracks instead. validateOnly:true checks without writing. After success patch only flagged cues using returned base and analysis.`;
+export const recipeGuide = `Shortcut for a talking-head edit: submit {"base":"...","analysis":"...","recipe":{"keep":[["clipId",0,5]],"captions":"transcript","replace":[[0,"corrected text"]],"picks":[{"cueIndex":1,"focus":"关键词"}],"sounds":[[1,"assets/pop.wav",0.25,0]]},"checks":[1]} via edit-plan --plan -. Omit unused fields. Keep uses source seconds. Captions = "transcript" for complete retained sentences or explicit finished [[start,end,text]] for resegmentation. replace, picks and sounds use zero-based FINISHED cue indices. sounds=[cueIndex,file,gain 0..1,optional offset seconds,optional [sourceStart,sourceEnd]]. Optional zoom=[[keepIndex,scale]] for centered 1–1.18x punch-ins on full-frame retained shots. Optional gain (absolute 0..1 on retained video clips, requires keep), styles,regions,profile (speech, zhugo-nongji-koubo, mago-nongji-koubo or zhaojie-nongji-koubo), mainIndex and captionIndex. Use picks:[] for automatic group matches. For manual groups, detached audio or extra tracks use native tracks instead. validateOnly:true checks without writing. After success patch only flagged cues using returned base and analysis.`;
 
 const round = (n) => Math.round(n * 1000) / 1000;
 function requireValue(ok, message) {
@@ -18,6 +18,7 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
     requireValue(
       [
         'gain',
+        'zoom',
         'mainIndex',
         'captionIndex',
         'keep',
@@ -35,6 +36,7 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
     !('gain' in r) || (Array.isArray(r.keep) && Number.isFinite(r.gain) && r.gain >= 0 && r.gain <= 1),
     'gain needs keep and a level between 0 and 1'
   );
+  requireValue(!('zoom' in r) || (Array.isArray(r.keep) && Array.isArray(r.zoom)), 'zoom needs keep and a list');
   requireValue(!('sounds' in r) || Array.isArray(r.sounds), 'sounds must be an array');
   const profiles = ['zhugo-nongji-koubo', 'mago-nongji-koubo', 'zhaojie-nongji-koubo'];
   requireValue(!r.profile || r.profile === 'speech' || profiles.includes(r.profile), 'unknown speaker profile');
@@ -48,7 +50,13 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
       Number.isInteger(main) && row?.clips.length && row.clips.every((c) => kindOf(c) === 'video'),
       'select one video track'
     );
-    if (r.keep) tracks.push({ index: main, keep: r.keep, ...(r.gain === undefined ? {} : { gain: r.gain }) });
+    if (r.keep)
+      tracks.push({
+        index: main,
+        keep: r.keep,
+        ...(r.gain === undefined ? {} : { gain: r.gain }),
+        ...(r.zoom === undefined ? {} : { zoom: r.zoom }),
+      });
     if (r.captions === 'transcript') {
       cues = [];
       const sources = new Map();
@@ -114,7 +122,7 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
     );
   if (r.sounds?.length) {
     const lanes = [];
-    const sounds = r.sounds.map(([i, src, volume, offset = 0]) => {
+    const sounds = r.sounds.map(([i, src, volume, offset = 0, time]) => {
       requireValue(
         Number.isInteger(i) &&
           cues?.[i] &&
@@ -128,7 +136,12 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
       );
       const at = round(cues[i][0] + offset);
       requireValue(Number.isFinite(at) && at >= 0, 'sound before start');
-      return { src, volume, at };
+      if (time !== undefined)
+        requireValue(
+          Array.isArray(time) && time.length === 2 && time.every(Number.isFinite) && time[0] >= 0 && time[1] > time[0],
+          'invalid sound trim at cue ' + i
+        );
+      return { src, volume, at, ...(time === undefined ? {} : { time }) };
     });
     for (const sound of sounds.sort((a, b) => a.at - b.at)) {
       let lane = lanes.find((l) => l.end <= sound.at);
@@ -137,7 +150,10 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
         lanes.push(lane);
       }
       lane.clips.push(sound);
-      lane.end = sound.at + (await assets.inspect(sound.src)).duration;
+      const { duration } = await assets.inspect(sound.src);
+      const [start, end] = sound.time ?? [0, duration];
+      requireValue(end <= duration + 0.001, 'sound trim exceeds asset duration');
+      lane.end = round(sound.at + end - start);
     }
     for (const { clips } of lanes) tracks.push({ role: 'new-sfx', clips });
   }

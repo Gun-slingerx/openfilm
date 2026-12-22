@@ -168,7 +168,7 @@ function topic(text) {
   return text.replace(/(?:和|与|对比|vs|[，。！？\s])/giu, '');
 }
 
-export function autoGroups(vtt, options, lookup) {
+export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
   check(
     options &&
       ['speech', customer, ma, zhao].includes(options.profile) &&
@@ -274,7 +274,11 @@ export function autoGroups(vtt, options, lookup) {
     )
       continue;
     if (choice.compareWith !== undefined && report.some((r) => r.cueIndex === choice.compareWith)) {
-      choice.recall = { text: planned.get(choice.compareWith).focus, index: choice.emphasis };
+      choice.recall = {
+        text: planned.get(choice.compareWith).focus,
+        index: choice.emphasis,
+        ...(syncRecall ? { sync: true } : {}),
+      };
     }
     const { preset, parts, side } = choice;
     const roles = groupRoles(preset);

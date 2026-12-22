@@ -25,7 +25,7 @@ export type Part = {
   dy?: number;
 };
 export type Group = {
-  recall?: { text: string; index: number };
+  recall?: { text: string; index: number; sync?: boolean };
   id: string;
   preset: string;
   elements: Part[];

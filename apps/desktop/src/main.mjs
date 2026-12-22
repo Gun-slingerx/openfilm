@@ -10,7 +10,7 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
-import { deliveryProject } from './workbench-project.mjs';
+import { deliveryProject, openDeliveryConversation } from './workbench-project.mjs';
 import { createWorkbench } from './workbench.mjs';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -749,7 +749,7 @@ async function runStudio(env) {
     port: IDENTITY.studioPort,
     /* Studio serves the window's page as its editor (shell/: its editor with the chat beside it) */
     /* its diagnostic file takes the app's own logs too (Studio's diagnostics.mjs) */
-    env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS },
+    env: { ...env, OPENFILM_DELIVERY_ROOT: join(DATA, 'Delivery'), OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS },
     log,
     onOpen: (url) => {
       /* Studio would open a browser for an address of its own: the window already shows Studio */
@@ -1039,10 +1039,8 @@ async function start() {
       announceDelivery(project, session);
       return root;
     },
-    showProject: async (_path, job) => {
-      const { project, session } = await deliveryProject(DATA, job, studioApi, true);
-      announceDelivery(project, session);
-      if (!await openConversation({ projectId: project.id, sessionId: session.id })) throw Error('Cannot open order conversation');
+    openOrder: async job => {
+      await openDeliveryConversation(DATA, job, studioApi, announceDelivery, openConversation);
       focusWindow();
       if (process.platform === 'darwin') app.focus({ steal: true });
     },

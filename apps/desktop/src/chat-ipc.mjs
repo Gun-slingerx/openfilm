@@ -148,11 +148,12 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     const key = JSON.stringify([dir, turnId]);
     const read = async () => {
       const cached = usageCache.get(key);
-      if (cached && Date.now() - cached.at < 30_000) return cached.value;
+      // An interrupted turn can resume under the same ID within this cache window.
+      if (cached && Date.now() - cached.at < 30_000 && readLog(dir, turnId, { since: cached.cursor })?.same) return cached.value;
       const found = await withAgentRecord(readLog(dir, turnId));
       const value = summarizeTurnUsage(found);
       if (value.requests && found?.events?.some(e => e.kind === 'done')) {
-        usageCache.set(key, { at: Date.now(), value });
+        usageCache.set(key, { at: Date.now(), cursor: found.at, value });
         if (usageCache.size > 128) usageCache.delete(usageCache.keys().next().value);
       }
       return value;

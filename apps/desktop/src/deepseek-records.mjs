@@ -51,14 +51,23 @@ function callsOf(file, sessionId, from, to) {
   const rows = events(file);
   const header = rows.next().value;
   if (header?.type !== 'session' || header.id !== sessionId) return [];
-  const calls = [];
+  // The journal can repeat the same attempt at assistant/message and step/end.
+  // Timestamps and token counts are not IDs: a retry can finish in the same ms.
   const attempts = new Map();
+  const calls = [];
   let turn;
   let ended = false;
-  const add = (time, usage) => calls.push({
-    startedAt: time, ms: 0, messages: [], toolsUnknown: true,
-    answer: { role: 'assistant', content: [], usage },
-  });
+  function begin(step) {
+    const previous = attempts.get(step);
+    const attempt = (previous?.attempt ?? -1) + 1;
+    const call = {
+      startedAt: null, ms: 0, messages: [], toolsUnknown: true,
+      answer: { role: 'assistant', content: [], usage: null, usageId: JSON.stringify([sessionId, turn, step, attempt]) },
+    };
+    calls.push(call);
+    attempts.set(step, { attempt, call });
+    return call;
+  }
   for (const { type, time, data } of rows) {
     if (time > to) break;
     if (type === 'turn/start' && time >= from && data?.turn != null) {
@@ -71,16 +80,17 @@ function callsOf(file, sessionId, from, to) {
     const step = data.step;
     if (step == null) continue;
     if (type === 'step/start' || type === 'llm/retry-started') {
-      attempts.set(step, false);
+      begin(step);
     } else if (type === 'assistant/message' || type === 'assistant/attempt' || type === 'llm/retry' || type === 'step/end') {
-      if (attempts.get(step) === true) continue;
+      const call = attempts.get(step)?.call ?? begin(step);
+      if (call.answer.usage) continue;
       const stream = Array.isArray(data.stream) ? data.stream : [];
       const sample = data.usage ?? stream.findLast(record => record?.type === 'chunk' && record.chunk?.type === 'usage')?.chunk.usage;
-      add(time, usageOf(sample));
-      attempts.set(step, true);
+      call.startedAt = time;
+      call.answer.usage = usageOf(sample);
     }
   }
-  if (calls.length && (!ended || [...attempts.values()].includes(false))) add(null, null);
+  if (calls.length && !ended) calls.at(-1).answer.incomplete = true;
   return calls;
 }
 

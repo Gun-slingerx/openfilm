@@ -103,6 +103,7 @@ import { originalMediaRules, timelineTools } from './lib/timeline-tools';
 import { runRemaining, wantsFolderBatch, folderGroups, allocateFolderTimelines, type TimelineChoice } from './lib/timeline-batch';
 import { filmResult, summarizeBatch, type ReportRow } from './lib/batch-report';
 import { TimelineBatchReport } from './components/TimelineBatchReport';
+import { speechRoute, type SpeechBatchTarget, type SpeechRoute } from '@/lib/speech-edit';
 type BatchRow = { result?: string; elapsedMs?: number; timeline: string; target: Project; state: string; turnId: string; sourceFolder?: string; sourceFiles?: string[] };
 type TimelineBatch = { message: ChatMessage; rows: BatchRow[] };
 const reportRows = (plan: TimelineBatch): ReportRow[] => plan.rows.map(({ timeline, target, turnId, state, result, elapsedMs }) =>
@@ -113,6 +114,7 @@ const NO_ITEMS: TranscriptItem[] = [];
 const EMPTY_STORE: LocalTranscriptStore = { get: () => NO_ITEMS, subscribe: () => () => {} };
 interface ChatMessage {
   fixedTarget?: boolean;
+  batchTarget?: SpeechBatchTarget;
   id: string;
   sessionId: string;
   agent: LocalAgentId;
@@ -128,7 +130,7 @@ function editingLocation(document: Project, conversation: string) {
   return [document.conversationOwner?.name ?? document.name, conversation, document.timelineName].filter(Boolean).join(' / ');
 }
 
-type ChatTurn = Turn & { fixedTarget?: boolean; batchReport?: ReportRow[]; document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & { fixedTarget?: boolean; speech?: SpeechRoute; batchReport?: ReportRow[]; document?: Project; unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -963,6 +965,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       localAgent, document: target ?? (origin && !shown ? (history.at(-1)?.turn as ChatTurn | undefined)?.document ?? project : project),
       ...(origin ? { origin } : {}),
     } as Turn;
+    if (agent === 'deepseek' && message && !(recovery && 'forkOf' in recovery)) started.speech = speechRoute(message);
     if (shown) setTurns((list) => mergeAssetLists([started], list));
     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
     const title = instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -977,6 +980,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const meta: LocalAgentTurnMeta = {
       editMode, turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
       turnNo, startedAt: Date.now(), turn: started, fixedTarget: started.fixedTarget,
+      ...(agent === 'deepseek' && started.speech && !('forkOf' in started) ? { speech: started.speech } : {}),
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
       ...(resumedWith ? { resumedWith } : {}),
       ...(handoff ? { handoff: true } : {}),
@@ -1265,7 +1269,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
         const instruction = plan.message.instruction + source + '\n本批次按时间线分别执行。本次只完成「' + row.target.timelineName + '」的部分。先检查现有剪辑、字幕和音效，沿用已经完成的步骤。';
         const scope = plan.rows.length > 1 ? '仅汇报本条时间线的剪辑结果，不评价其他时间线是否改动，整批结果由 CutFlow 统一汇总。' : '';
         try {
-          await sendMessage({ ...plan.message, fixedTarget: true, instruction: instruction + scope, id: row.turnId }, plan.message.files, undefined, row.target);
+          const batchTarget = { timeline: row.timeline, request: plan.message.instruction, folder: !!row.sourceFolder };
+          await sendMessage({ ...plan.message, fixedTarget: true, batchTarget, instruction: instruction + scope, id: row.turnId }, plan.message.files, undefined, row.target);
         } finally {
           row.elapsedMs = (row.elapsedMs ?? 0) + Math.max(0, Date.now() - started);
         }

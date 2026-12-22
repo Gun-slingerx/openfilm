@@ -6,7 +6,7 @@ import { mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { bindDeliverySkill, deliverySkills } from './workbench-skills.mjs';
+import { bindDeliverySkill, deliverySkills, packageOrder } from './workbench-skills.mjs';
 
 const endpoint = 'https://client.heisedelu.cn/api/mini/v1/agent';
 export function storageUrl(input) {
@@ -69,8 +69,9 @@ async function upload(file, hash, call, signal) {
     await fd.close();
   }
 }
-export function createWorkbench({ dir, storage, confirm, showProject, prepareProject, env = process.env }) {
+export function createWorkbench({ dir, storage, confirm, openOrder, prepareProject, Session, render, env = process.env }) {
   const file = join(dir, 'workbench-key.bin');
+  let autoPackage;
   let catalog = [], catalogAt = 0;
   let session,
     enabled = false,
@@ -116,20 +117,27 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
     let failure = 'PROJECT_FAILED · 无法准备剪辑工程';
     let index = 0;
     try {
-      const { assemble, renderJob } = await import('./workbench-film.mjs');
+      const { assemble, renderJob, fingerprint } = await import('./workbench-film.mjs');
       if (job.state === 'modifying') {
         if (job.directOpen !== true && !(await confirm('打开订单工程进行修改？', companyName + ' · ' + (job.note || job.project))))
           throw Error('cancel');
         signal.throwIfAborted();
         await call('beat');
         failure = 'OPEN_FAILED · 无法打开订单工程';
-        await showProject(root, job);
+        await openOrder(job);
         return await call('opened');
       }
       if (job.state === 'editing') {
         await mkdir(join(dir, 'Delivery'), { recursive: true });
         await mkdir(root);
-        if (job.style.skill) await bindDeliverySkill(root, job.style.skill, env);
+        if (job.style.skill) {
+          failure = 'SERVER_UPDATE · 请先升级工作台，已阻止未校验的包装任务';
+          if (job.packageProtocol !== 1) throw Error('protocol');
+          failure = 'AI_DISABLED · 本机未启用自动包装，请重启并确认授权';
+          if (!autoPackage) throw Error('disabled');
+          await bindDeliverySkill(root, job.style.skill, env);
+        }
+        await call('beat', { stage: 'downloading' });
         const clips = [];
         for (const [position, asset] of job.files.entries()) {
           index = position + 1;
@@ -164,18 +172,30 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
         }
         index = 0;
         failure = 'EDIT_FAILED · 视频剪辑失败，请检查媒体格式和 FFmpeg';
+        await call('beat', { stage: 'assembling' });
         const skill = job.style.skill;
         const preset = skill ? skill.title + ' · ' + skill.uid + ' · ' + skill.digest.slice(0, 8) : job.style.preset;
         await writeFile(join(root, '剪辑要求.txt'), [job.style.name, preset, notes].join('\n'), {
           flag: 'wx',
         });
         await assemble(root, clips, job.style, signal, env);
+        if (skill) {
+          failure = 'AI_FAILED · 自动包装未完成，请检查 Codex 登录、额度与 Skill';
+          await call('beat', { stage: 'packaging' });
+          const before = await fingerprint(root);
+          await packageOrder(root, skill, env, signal, dir, Session);
+          signal.throwIfAborted();
+          const after = await fingerprint(root);
+          await call('beat', { stage: 'rendering', before, after, digest: skill.digest });
+        } else {
+          await call('beat', { stage: 'rendering' });
+        }
       }
       if (job.state === 'exporting' && !job.approved) throw Error('revision');
       failure = 'PROJECT_FAILED · 无法载入订单时间线';
       const document = prepareProject ? await prepareProject(job) : root;
       failure = 'RENDER_FAILED · 视频渲染失败';
-      await renderJob(
+      await (render || renderJob)(
         document,
         job.state === 'exporting' ? job.approved : null,
         signal,
@@ -189,7 +209,13 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
       await call('fail', {
         reason: e.message === 'revision' ? 'revision' : 'execution',
         error:
-          e.message === 'skill-unavailable'
+          e.message === 'unchanged-or-invalid-film'
+            ? 'AI_NO_EDIT · 未检测到有效剪辑，请检查包装 Skill，已阻止送审'
+            : e.message === 'package-incomplete'
+            ? 'AI_INCOMPLETE · AI 未确认完成包装，已阻止送审'
+            : e.name === 'TimeoutError'
+            ? 'TIMEOUT · ' + failure
+            : e.message === 'skill-unavailable'
             ? 'SKILL_UNAVAILABLE · 本机 Skill 版本已变化，请刷新目录并检查绑定'
             : e.message === 'revision'
             ? '工程内容变化，请重新审片'
@@ -257,7 +283,12 @@ export function createWorkbench({ dir, storage, confirm, showProject, preparePro
         catalog = deliverySkills(env);
         catalogAt = Date.now();
       }
-      const res = await api('poll', { skills: catalog });
+      if (catalog.length && autoPackage === undefined && confirm) {
+        autoPackage = await confirm('本次运行启用 AI 自动包装？',
+          '绑定 Skill 的新订单会自动调用本机 Codex 处理素材，可能消耗模型额度。取消后仅接基础剪辑，重启可重新选择。');
+        if (!enabled) return;
+      }
+      const res = await api('poll', { skills: catalog, autoPackage: autoPackage === true });
       if (!enabled) return;
       if (res.job) {
         status = '处理中 · ' + res.companyName + ' · ' + res.job.project.slice(0, 8);

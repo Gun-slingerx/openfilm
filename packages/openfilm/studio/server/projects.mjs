@@ -423,6 +423,16 @@ async function followLibrary(state) {
   return changed;
 }
 
+// Hide worker directories from the browser without unregistering live projects or touching files.
+function deliveryScratch(/** @type {string} */ path) {
+  const base = process.env.OPENFILM_DELIVERY_ROOT;
+  if (!base) return false;
+  const local = relative(base, path).split(sep).join('/');
+  return /^[a-f0-9]{32}$/.test(local)
+    || /^(?:工作台\/timelines\/tl-)?[a-f0-9]{32}-render-[a-zA-Z0-9]{6}\/project$/.test(local)
+    || /^工作台\/timelines\/\.order-[a-zA-Z0-9]{6}$/.test(local);
+}
+
 /** Registered projects, most recent first, with missing folders marked. The project browser and recent places show
  * only listed projects. Internal callers still need the full set for media links, storage, and open editors. */
 export async function listProjects({ listedOnly = false, includeParts = false } = {}) {
@@ -441,7 +451,7 @@ export async function listProjects({ listedOnly = false, includeParts = false } 
         lastVisit.set(owner, Math.max(lastVisit.get(owner) ?? 0, entry.openedAt));
       }
     }
-    return state.recent.filter(r => !(listedOnly && r.unlisted)
+    return state.recent.filter(r => !(listedOnly && (r.unlisted || deliveryScratch(r.path)))
       && (includeParts || (!isTimelineScope(r.path) && outerProject(r.path) === resolve(r.path))))
       .map(r => describe({ ...r, openedAt: Math.max(r.openedAt, lastVisit.get(r.path) ?? 0),
         folderId: r.folderId && folders.has(r.folderId) ? r.folderId : undefined }))

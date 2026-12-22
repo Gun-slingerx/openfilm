@@ -665,9 +665,10 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
   const usagePrefs = useTokenUsagePrefs();
   const conversationProject = React.useContext(ChatProjectContext);
   const project = entry.logProjectPath ?? conversationProject;
+  const speech = entry.agent === 'deepseek' ? items?.findLast(item => item.speech)?.speech : undefined;
 
   return (
-    <div data-turn-footer="" className={`-mt-1.5 flex min-h-6 flex-wrap min-w-0 items-center gap-1.5 text-[11.5px] text-[var(--text-faint)] group-hover/reply:opacity-100 ${usagePrefs.tokenUsage ? '' : HOVER_LINE}`}>
+    <div data-turn-footer="" className={`-mt-1.5 flex min-h-6 flex-wrap min-w-0 items-center gap-1.5 text-[11.5px] text-[var(--text-faint)] group-hover/reply:opacity-100 ${usagePrefs.tokenUsage || speech ? '' : HOVER_LINE}`}>
       {answer ? <CopyButton text={answer} /> : null}
       {/* developer mode (Settings → Developer): the turn as it happened, every event; while it runs, as it goes */}
       {developer && project && !isPendingAssetId(entry.assetId) ? <TurnLogButton project={project} turnId={entry.assetId} live={running} /> : null}
@@ -691,7 +692,14 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
       {entry.outcome === 'balance' && entry.balance?.url ? (
         <a href={entry.balance.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-[var(--text)]">{t('balance.manage')}</a>
       ) : null}
-      {usagePrefs.tokenUsage && project && !isPendingAssetId(entry.assetId) ? <TurnUsage project={project} turnId={entry.assetId} live={running} /> : null}
+      {speech ? (
+        <span data-speech-progress="" role="status" className="basis-full break-words text-[var(--text-muted)]">
+          {[speech.route ?? '口播剪辑', speech.timeline, speech.stage,
+            speech.elapsedMs != null ? `耗时 ${speech.elapsedMs < 1000 ? '<1s' : formatWorkDuration(speech.elapsedMs)}${speech.maxMs ? ' / ' + formatWorkDuration(speech.maxMs) : ''}` : null,
+          ].filter(Boolean).join(' · ')}
+        </span>
+      ) : null}
+      {usagePrefs.tokenUsage && project && !isPendingAssetId(entry.assetId) ? <TurnUsage project={project} turnId={entry.assetId} live={running} progress={speech} /> : null}
       {last && !running && entry.undoable ? <UndoButton entry={entry} /> : null}
     </div>
   );

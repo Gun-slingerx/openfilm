@@ -32,13 +32,17 @@ for (const direct of [true, false]) {
     createWorkbench({
       dir, storage: { decryptString: data => data.toString() },
       env: { OPENFILM_HOME: dir, OPENFILM_SKILLS: dir },
-      confirm: async () => { calls.push('confirm'); return false; },
-      showProject: async path => calls.push(path),
+      confirm: async message => {
+        if (message.includes('AI 自动包装')) return false;
+        calls.push('confirm');
+        return false;
+      },
+      openOrder: async job => calls.push([job.id, job.project]),
     });
     poll();
     for (let i = 0; i < 100 && !calls.some(x => x === "opened" || x === "fail"); i++) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    assert.deepEqual(calls, direct ? ['poll', 'beat', join(dir, 'Delivery', project), 'opened'] : ['poll', 'confirm', 'fail']);
+    assert.deepEqual(calls, direct ? ['poll', 'beat', ['test', project], 'opened'] : ['poll', 'confirm', 'fail']);
   });
 }

@@ -199,6 +199,23 @@ function sequence(row, keep) {
   });
 }
 
+// Keep source trims intact for guardPlan. Only reframe full-stage video, never overwrite custom placement.
+export function zoomShots(clips, zoom, { w, h }) {
+  const seen = new Set();
+  for (const entry of zoom) {
+    if (!Array.isArray(entry) || entry.length !== 2) throw Error('Expected [keepIndex,scale] for zoom');
+    const [index, scale] = entry;
+    const clip = clips[index];
+    if (!Number.isInteger(index) || !clip || seen.has(index) || !Number.isFinite(scale) || scale < 1 || scale > 1.18)
+      throw Error('Invalid zoom at keep index ' + index);
+    seen.add(index);
+    const b = clip.box;
+    if ((b && (b.x || b.y || b.w !== w || b.h !== h || Object.keys(b).length > 4)) || clip.style || clip.class)
+      throw Error('Cannot zoom custom framing at keep index ' + index);
+    clip.box = { x: round(w * (1 - scale) / 2), y: round(h * (1 - scale) / 2), w: round(w * scale), h: round(h * scale) };
+  }
+}
+
 async function compile(film, plan, assets, errors) {
   const value = structuredClone(film.value);
   const automatic = [], summaries = [];
@@ -215,9 +232,10 @@ async function compile(film, plan, assets, errors) {
       const { patchCues = patchGroups !== undefined || autoOnly ? [] : undefined } = edit;
       if ((groups !== undefined && !Array.isArray(groups)) || (groups !== undefined && !cues) || (patchGroups !== undefined && (!Array.isArray(patchGroups) || !patchGroups.length)))
         throw Error('Use groups with cues or nonempty patchGroups on an existing caption track');
-      if (Object.keys(edit).some((k) => !['index', 'keep', 'gain', 'clips', 'cues', 'styles', 'regions', 'patchCues', 'groups', 'patchGroups', 'autoGroups'].includes(k)))
+      if (Object.keys(edit).some((k) => !['index', 'keep', 'gain', 'zoom', 'clips', 'cues', 'styles', 'regions', 'patchCues', 'groups', 'patchGroups', 'autoGroups'].includes(k)))
         throw Error('Unexpected track field');
       if (edit.gain !== undefined && (!keep || !Number.isFinite(edit.gain) || edit.gain < 0 || edit.gain > 1)) throw Error('gain requires keep and a level in [0,1]');
+      if (edit.zoom !== undefined && (!keep || !Array.isArray(edit.zoom))) throw Error('zoom requires keep and a list');
       const before = index === undefined ? { clips: [] } : film.value.tracks[index];
       if (!before || before.locked || (index !== undefined && (!Number.isInteger(index) || used.has(index))))
         throw Error('Unknown, repeated or locked track ' + index);
@@ -274,6 +292,7 @@ async function compile(film, plan, assets, errors) {
         if (before.captions) throw Error('Cannot replace captions with media');
         if (styles || regions) throw Error('Only cues accept styles or regions');
         row.clips = keep ? sequence(before, keep) : structuredClone(clips);
+        if (edit.zoom !== undefined) zoomShots(row.clips, edit.zoom, value.stage);
         if (edit.gain !== undefined) for (const clip of row.clips) clip.volume = edit.gain;
       }
       if (index !== undefined) value.tracks[index] = row;
@@ -287,7 +306,7 @@ async function compile(film, plan, assets, errors) {
   if (automatic.length && !errors.length) {
     const lookup = await sourceWords(value, assets);
     for (const { row, src, vtt, options, autoOnly, before } of automatic) {
-      const selected = autoGroups(vtt, options, lookup);
+      const selected = autoGroups(vtt, options, lookup, { syncRecall: process.env.CUTFLOW_SPEECH_ENGINE === '1' });
       if (!selected.length && autoOnly) {
         row.captions = before.captions;
         pending.delete(src);

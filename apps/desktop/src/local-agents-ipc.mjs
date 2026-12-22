@@ -45,7 +45,8 @@
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { mySkillsDir } from 'openfilm/skills';
-import { boundCli, flashClient, runBatch, isSpeechBatchCandidate, batchSummary } from './speech-batch.mjs';
+import { boundCli, flashClient, runBatch, batchSummary } from './speech-batch.mjs';
+import { speechRoute } from './speech-route.mjs';
 import { editMetrics } from './edit-metrics.mjs';
 import { timelineTools } from './timeline-tools.mjs';
 import { randomUUID } from 'node:crypto';
@@ -114,7 +115,7 @@ export function waitForAgentRecord(cwd, turnId) {
 function queueAgentRecord(options) {
   if (!RECORDED_AGENTS.includes(options.agent) || !options.sessionId || !options.turnId) return;
   const key = recordKey(options.cwd, options.turnId);
-  const pending = keepAgentRecord(options);
+  const pending = Promise.resolve(pendingRecords.get(key)).then(() => keepAgentRecord(options));
   pendingRecords.set(key, pending);
   void pending.finally(() => {
     if (pendingRecords.get(key) === pending) pendingRecords.delete(key);
@@ -432,37 +433,45 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       entry.timelines?.begin(meta);
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
       let batch;
-      if (turn && entry.agent === 'deepseek' && entry.timelines && !opts.images?.length &&
-          isSpeechBatchCandidate(meta, entry.session.modelNow)) {
+      const route = turn && meta.speech && (!recovering || meta.speech.engineResume) && entry.agent === 'deepseek' && !opts.images?.length && speechRoute(meta, entry.session.modelNow, entry.info?.configOptions);
+      if (meta?.speech?.engineResume && !route) throw Error('当前模型或剪辑目标与口播任务不匹配，未转入常规对话。');
+      if (route) {
+        turn.batchHandled = true;
+        if (!entry.timelines) throw Error('口播引擎未取得时间线连接，未启动剪辑。');
         const apiKey = await readDeepseekKey();
-        if (apiKey && !turn.stopRequested) {
-          const controller = turn.batchAbort = new AbortController();
-          const records = turn.batchRecords = [];
-          const emit = update => send(entry, key, { kind: 'update', update });
-          const searchPath = [binDir, (await loginShellVariables({staleOk:true})).PATH, process.env.PATH, fallbackDir].filter(Boolean).join(delimiter);
-          const cli = boundCli(entry.cwd, { ...env, ...entry.timelines.env, PATH:searchPath, OPENFILM_AGENT:'app:'+meta.sessionId }, controller.signal);
+        if (!apiKey) throw Error('口播引擎需要当前配置的 DeepSeek API 密钥，未启动剪辑。');
+        if (turn.stopRequested) throw Error('已停止');
+        const controller = turn.batchAbort = new AbortController();
+        const records = turn.batchRecords = [];
+        const emit = update => send(entry, key, { kind: 'update', update });
+        const searchPath = [binDir, (await loginShellVariables({staleOk:true})).PATH, process.env.PATH, fallbackDir].filter(Boolean).join(delimiter);
+        const cli = boundCli(entry.cwd, { ...env, ...entry.timelines.env, PATH: searchPath, OPENFILM_AGENT:'app:'+meta.sessionId }, controller.signal);
+        const toolCallId = randomUUID();
+        let snapshot;
+        const update = status => emit({ sessionUpdate:'tool_call_update', toolCallId, status,
+          ...(snapshot ? {title:snapshot.timeline+' · '+snapshot.stage, _meta:{cutflowSpeech:snapshot}} : {}) });
+        emit({ sessionUpdate:'tool_call', toolCallId, title:'口播剪辑 · 核对任务', status:'in_progress', kind:'execute' });
+        try {
           batch = await runBatch({
-            request: meta.prompt, searchPath, skill: join(mySkillsDir(), 'zhaojie-nongji-koubo'), signal: controller.signal,
-            ask: flashClient(apiKey, controller.signal, records),
-            notify: text => emit({ sessionUpdate:'agent_message_chunk',content:{type:'text',text:text+'…\n\n'} }),
-            cli: async (...args) => {
-              const toolCallId=randomUUID(), title=args[0]==='--binding'?args[2]:args[0];
-              emit({sessionUpdate:'tool_call',toolCallId,title,status:'in_progress',kind:'execute'});
-              try {
-                const value=await cli(...args);
-                emit({sessionUpdate:'tool_call_update',toolCallId,status:'completed'});
-                return value;
-              } catch(e) {
-                emit({sessionUpdate:'tool_call_update',toolCallId,status:'failed'});
-                throw e;
-              }
-            },
+            route, records, cli, turnId:meta.turnId, searchPath,
+            cacheDir: env.OPENFILM_HOME && join(env.OPENFILM_HOME, 'cache', 'speech'),
+            skill:join(mySkillsDir(), route.profile), signal:controller.signal,
+            ask:flashClient(apiKey, controller.signal, records, route.effort),
+            notify: (_text, progress) => { snapshot=progress; update('in_progress'); },
           });
-          if (batch) {
-            turn.batchHandled = true;
-            entry.lastBatch = batchSummary(batch);
-            emit({sessionUpdate:'agent_message_chunk',content:{type:'text',text:entry.lastBatch}});
+          const failed = batch.filter(row => row.error).length;
+          if (batch.length > 1) {
+            snapshot = { ...snapshot, timeline:'口播剪辑', stage: '完成 '+(batch.length-failed)+'/'+batch.length+' 条',
+              ...Object.fromEntries(['elapsedMs','requests','input','cached','output'].map(k=>[k,batch.reduce((n,r)=>n+r[k],0)])),
+              ...Object.fromEntries(['maxMs','maxRequests','maxInput','maxOutput'].map(k=>[k,snapshot[k]*batch.length])),
+              partial:batch.some(row=>row.partial) };
           }
+          update(failed ? 'failed' : 'completed');
+          entry.lastBatch = batchSummary(batch);
+          emit({sessionUpdate:'agent_message_chunk',content:{type:'text',text:entry.lastBatch}});
+        } catch (error) {
+          update('failed');
+          throw error;
         }
       }
       if (!batch && entry.lastBatch && !recover) {
@@ -470,7 +479,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
         entry.lastBatch = null;
       }
       const stopReason = batch ? 'end_turn' : turn?.stopRequested ? 'cancelled' : await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
-      result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
+      result = batch?.some(row=>row.error) && !turn.stopRequested
+        ? {ok:false, error:'部分口播剪辑未通过，请查看各时间线结果。'}
+        : { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
         result = { ok: true, stopReason: 'cancelled' };
@@ -510,7 +521,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
       if (turn.batchRecords?.length) {
-        try { writeModelLog(entry.cwd,meta.turnId,turn.batchRecords); } catch(e){ log('Batch usage: '+e.message); }
+        try {
+          await waitForAgentRecord(entry.cwd, meta.turnId);
+          writeModelLog(entry.cwd, meta.turnId, turn.batchRecords, { merge: true });
+        } catch(e){ log('Batch usage: '+e.message); }
       }
       if (!turn.batchHandled) queueAgentRecord({ prefixCalls: turn.batchRecords, agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
       /* the page that asked may be gone (reloaded): say it on the channel too */

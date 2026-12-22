@@ -49,6 +49,22 @@ test('IPC persists opt-in, isolates project access and returns only a compact su
   const usage = await read;
   assert.equal(usage.input, 10); assert.equal(usage.output, 4);
   assert.ok(!JSON.stringify(usage).includes('private prompt'));
+  // A retry of this ID finishes inside the 30-second usage cache window.
+  writeModelLog(project, 'local:fixture', [call({ input: 2, output: 1 })], { merge: true });
+  const resumed = await invoke('desktop:chat:usage', { project, turnId: 'local:fixture' });
+  assert.equal(resumed.input, 12);
+  assert.equal(resumed.requests, 2);
   await assert.rejects(invoke('desktop:chat:usage', { project: '/not-authorized', turnId: 'local:fixture' }), /not a project/);
   await assert.rejects(handlers.get('desktop:chat:usage')('untrusted', { project, turnId: 'local:fixture' }), /not the window/);
+});
+
+test('unknown interruptions, repeated recordings and later recovery of a partial attempt', () => {
+  const events = [{ kind: 'prompt', t: 1 }, { kind: 'resume', t: 20 }];
+  const request = (startedAt, usageId, incomplete = false) => ({
+    startedAt, answer: { usageId, incomplete, usage: { input: 1, output: 2 } },
+  });
+  assert.equal(summarizeTurnUsage({ events, calls: [request(22, 'second')] }).partial, true);
+  assert.equal(summarizeTurnUsage({ events, calls: [request(2, 'first', true), request(22, 'second')] }).partial, true);
+  const calls = [request(2, 'first', true), request(2, 'first'), request(22, 'second'), request(22, 'third')];
+  assert.deepEqual(summarizeTurnUsage({ events, calls }), { input: 3, output: 6, cached: 0, requests: 3, partial: false });
 });

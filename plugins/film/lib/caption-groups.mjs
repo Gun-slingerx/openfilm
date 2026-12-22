@@ -60,7 +60,8 @@ function validate(g, cue) {
   range(g.exit, 0, 1);
   check(Array.isArray(g.elements) && g.elements.length >= (g.preset === 'keyword' ? 1 : 2) && g.elements.length <= 6);
   if (g.recall !== undefined) {
-    fields(g.recall, ['text', 'index']);
+    fields(g.recall, ['text', 'index', 'sync']);
+    check(g.recall.sync === undefined || typeof g.recall.sync === 'boolean');
     check(typeof g.recall.text === 'string' && g.recall.text.trim() && g.recall.text.length <= 12 && !/[<>\r\n]/.test(g.recall.text));
     check(Number.isInteger(g.recall.index) && !!g.elements[g.recall.index]);
   }
@@ -289,7 +290,11 @@ export function mountGroup(layer, g) {
     box,
     draw(time, remaining) {
       animate(body, g, time, g.exit ? Math.min(1, remaining / g.exit) : 1);
-      if (recall) animate(recall, { motion: 'fade', duration: 0.12 }, time, 1);
+      if (recall) {
+        // Follow the current word even after retiming. Older groups retain their original entrance.
+        const offset = g.recall.sync ? g.elements[g.recall.index].offset : 0;
+        animate(recall, { motion: 'fade', duration: 0.12 }, time - offset, 1);
+      }
       parts.forEach((part, i) => animate(part, g.elements[i], time - g.elements[i].offset, 1));
     },
   };

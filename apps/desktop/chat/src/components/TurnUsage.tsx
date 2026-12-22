@@ -1,10 +1,11 @@
 import React from 'react';
 import { app } from '../app-bridge';
+import { usageSummary, type SpeechProgress } from '@/lib/speech-edit';
 
 type Usage = { input: number; output: number; cached: number; requests: number; partial: boolean };
 
-/** Only visible, settled turns are read. Disabling the switch unmounts this entirely. */
-export function TurnUsage({ project, turnId, live }: { project: string; turnId: string; live: boolean }) {
+/** Live progress comes from the tool events. Only visible, settled turns read the usage log. */
+export function TurnUsage({ project, turnId, live, progress }: { project: string; turnId: string; live: boolean; progress?: SpeechProgress }) {
   const [usage, setUsage] = React.useState<Usage | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [near, setNear] = React.useState(false);
@@ -24,8 +25,10 @@ export function TurnUsage({ project, turnId, live }: { project: string; turnId: 
     void app.chat.usage(project, turnId).then(value => { if (current) setUsage(value); }, () => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [project, turnId, live, near]);
-  const text = live ? 'Token：完成后统计' : failed ? 'Token：用量读取失败' : (usage && !usage.requests) ? 'Token：暂无用量记录'
-    : !usage ? 'Token：读取中…'
-      : `${usage.partial ? '部分记录 · ' : ''}输入 ${usage.input.toLocaleString()} · 输出 ${usage.output.toLocaleString()} · 缓存读取 ${usage.cached.toLocaleString()} Token`;
-  return <span ref={ref} data-turn-usage="" className="basis-full text-[11px] text-[var(--text-muted)]" title={usage ? `汇总 ${usage.requests} 次模型调用；输入包含缓存读取 ${usage.cached.toLocaleString()} Token。` : undefined}>{text}</span>;
+  const checkpoint = progress && usageSummary(progress);
+  const text = live ? checkpoint || '完成后统计'
+    : usage?.requests ? usageSummary(usage)
+      : checkpoint ? '阶段记录 · ' + checkpoint
+        : failed ? '用量读取失败' : usage ? '暂无用量记录' : '读取中…';
+  return <span ref={ref} data-turn-usage="" className="basis-full text-[11px] text-[var(--text-muted)]" title="输入包含缓存读取，斜线后为预算上限。">Token · {text}</span>;
 }

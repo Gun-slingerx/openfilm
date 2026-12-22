@@ -167,3 +167,14 @@ test('multiline packaging, short tails and repeated comparisons', () => {
     v.cues[0].text
   );
 });
+
+test('speech engine links the old value to the spoken new value while preserving legacy groups', () => {
+  const picks = [{ cueIndex: 0, focus: '40升' }, { cueIndex: 1, focus: '90升', compareWith: 0 }];
+  for (const syncRecall of [true, false]) {
+    const v = sample('双喷头40升', '是每分钟<00:00:04.520>90升');
+    autoGroups(v, { profile, picks }, undefined, { syncRecall });
+    const g = readGroups(v).get(v.cues[1]);
+    assert.equal(g.elements[g.recall.index].offset, 0.52);
+    assert.deepEqual(g.recall, { text: '40升', index: 1, ...(syncRecall ? { sync: true } : {}) });
+  }
+});

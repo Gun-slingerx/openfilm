@@ -96,3 +96,42 @@ test('repeated MP4 exports carry the dispatched order and timeline, without inde
     assert.ok(row.duration>0);
   }
 });
+
+test('only the owner is listed, repeated opens select its order and preserve the original files', async t => {
+  const { listProjects } = await import('../../../packages/openfilm/studio/server/projects.mjs');
+  const { openDeliveryConversation } = await import('./workbench-project.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'cf-browser-'));
+  const base = join(dir, 'Delivery');
+  const owner = join(base, '工作台');
+  const before = process.env;
+  process.env = { ...before, OPENFILM_HOME: dir, OPENFILM_LIBRARY: join(dir, 'library'), OPENFILM_DELIVERY_ROOT: base };
+  t.after(() => { process.env = before; return rm(dir, { recursive: true, force: true }); });
+  const job = { id: 'a'.repeat(32), project: 'b'.repeat(32), title: '测试8', submitter: '刘' };
+  const scratch = join(base, job.project);
+  const other = join(dir, 'other', 'Delivery', job.project);
+  const normal = join(dir, 'CutFlow');
+  const recent = [owner, other, normal, scratch, scratch + '-render-123456/project',
+    join(owner, 'timelines', 'tl-' + job.project + '-render-wNNq9x/project')].map((path, i) => ({ path, id: 'studio' + i, openedAt: i }));
+  for (const { path } of recent.slice(0, 4)) {
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, 'film.html'), 'original');
+  }
+  await writeFile(join(dir, 'studio.json'), JSON.stringify({ recent, folders: [] }));
+  const api = (url, method, body) => {
+    if (url === '/api/projects') {
+      assert.equal(body.path, owner);
+      return { project: recent[0] };
+    }
+    return attachDelivery(owner, body.conversation, body.timeline, body.select);
+  };
+  const calls = [];
+  for (let i = 0; i < 2; i++) {
+    await openDeliveryConversation(dir, job, api, (_, session) => assert.equal(session.title, '刘-测试8'),
+      target => calls.push(target));
+  }
+  assert.deepEqual(calls, Array(2).fill({ projectId: 'studio0', sessionId: 'order-' + job.id }));
+  assert.equal(readSessions(owner).sessions.length, 1);
+  assert.equal(await readFile(join(scratch, 'film.html'), 'utf8'), 'original');
+  assert.deepEqual(new Set((await listProjects({ listedOnly: true })).map(p => p.path)), new Set([owner, normal, other]));
+  assert.equal((await listProjects({ includeParts: true })).length, recent.length);
+});

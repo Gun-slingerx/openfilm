@@ -176,7 +176,7 @@ export async function transcript(src, assets, mtime) {
     const path = assets.path(candidate);
     if (!((await stat(path).catch(() => null))?.mtimeMs >= mtime)) continue;
     const body = await readFile(path, 'utf8').catch(() => null);
-    if (body) return { path: candidate, digest: revOf(body), cues: readVtt(body).cues };
+    if (body) return { path: candidate, digest: revOf(body), cues: readVtt(body).cues, body };
   }
   return { cues: [] };
 }
@@ -184,6 +184,8 @@ export async function transcript(src, assets, mtime) {
 export async function analyze(root, film, assets, base, scope = process.env.CUTFLOW_SCAN_SCOPE, warm = false) {
   const folder = join(root, '.openfilm', 'cache', 'analysis');
   await mkdir(folder, { recursive: true });
+  const speechMode = !warm && process.env.CUTFLOW_SPEECH_ENGINE === '1';
+  const timings = new Map();
   const sources = new Map(),
     guards = [],
     tracks = [],
@@ -203,6 +205,7 @@ export async function analyze(root, film, assets, base, scope = process.env.CUTF
           (dir,id) => scanSource(file, info, dir, id, vtt.cues));
         const scan = classify(raw,info,vtt.cues);
         versions.push([key,vtt.digest]);
+        if (speechMode) timings.set(src, { vtt: vtt.body, motion: raw.changes });
         sources.set(src, {
           ...scan,
           cacheHit: hit,
@@ -244,13 +247,14 @@ export async function analyze(root, film, assets, base, scope = process.env.CUTF
         sceneCandidates: sceneCandidates.slice(0, 24),
         soundEvents: soundEvents.slice(0, 24),
         sheets: sheets.slice(0, 3).map((x) => ({ ...x, file: relative(root, join(folder, x.file)) })),
-        speech: excerpt,
+        speech: speechMode ? speech : excerpt,
+        ...(speechMode ? { ...timings.get(s.src), silent, sceneCandidates, soundEvents } : {}),
         totalCues: speech.length,
         detail: relative(root, detail),
       })
     );
   }
-  if (guards.length > 60) {
+  if (!speechMode && guards.length > 60) {
     const list = join(folder, token + '-guards.json');
     await writeFile(list, JSON.stringify(guards));
     lines.push(JSON.stringify({ guards: guards.slice(0, 60), total: guards.length, allGuards: relative(root, list) }));
