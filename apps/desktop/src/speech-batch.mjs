@@ -7,10 +7,11 @@ import { nodeRuntime } from './node-runtime.mjs';
 import { openfilmCli } from './openfilm-command.mjs';
 import { readVtt, cueEscape } from 'openfilm/kernel/webvtt';
 import { randomUUID } from 'node:crypto';
-import { speechProfiles, speechRoute, resolveSpeechTargets } from './speech-route.mjs';
+import { speechProfiles, speechCandidate, resolveSpeechTargets } from './speech-route.mjs';
 import { speechBudget, digest } from './speech-budget.mjs';
 import { compileStyledSpeech } from './speech-styles.mjs';
 import { proofread } from './speech-proofread.mjs';
+import { collectReview, reviewBatch } from './speech-review.mjs';
 import { timedSpeech } from './speech-timing.mjs';
 const run = promisify(execFile);
 const sec = (t) => Math.round(t * 1000) / 1000;
@@ -150,7 +151,7 @@ function captionText(text, keyword) {
   return cueEscape(str.slice(0, pos)) + '<c.fm-key>' + cueEscape(key) + '</c>' + cueEscape(str.slice(pos + key.length));
 }
 // Flag repeated passages for the model. Never remove a demonstration based on text alone.
-export function repeatedLines(captions) {
+export function repeatedLines(captions, indices = false) {
   const seen = new Map(),
     pairs = [];
   for (const [i, c] of captions.entries()) {
@@ -162,6 +163,7 @@ export function repeatedLines(captions) {
       seen.set(key, i);
     }
   }
+  if (indices) return pairs.slice(0, 6);
   return pairs.slice(0, 6).map(([a, b]) => [captions[a][2], captions[b][2]]);
 }
 export function compileSpeech(input, decision, style) {
@@ -253,6 +255,7 @@ export function compileSpeech(input, decision, style) {
     sounds,
     reviewed,
     duration: at,
+    cueIds: captions.map(c=>c[4]),
     recipe: {
       keep,
       captions: captions.map((c) => c.slice(0, 4)),
@@ -384,7 +387,7 @@ export function speechInput(rows, grouped) {
       if (/听声音|听一下|看这里|看这个动作|演示|操作一下|看我|我给.*看/.test(context)) continue;
       pauses.push({ id: 'p' + pauses.length, index, a, b, guards: overlaps.map((g) => g.id) });
     }
-    return { id: c.id, duration: s.duration, speech: timed.speech, vtt: s.vtt, peakDb: s.peakDb };
+    return { id: c.id, src: c.src, duration: s.duration, speech: timed.speech, vtt: s.vtt, peakDb: s.peakDb };
   });
   return { sources, guards, pauses };
 }
@@ -458,16 +461,16 @@ function modelData(input, request, grouped) {
     })),
     guards: grouped
       ? guards
-          .filter((g) => !g.lowMotion)
-          .map((g) => [sources.findIndex((s) => s.id === g.clip), g.start, g.end, g.reason])
+          .map((g) => [sources.findIndex((s) => s.id === g.clip), g.start, g.end, g.reason, g.id])
       : guards,
     ...(grouped ? { pauses: pauses.map(({ id, index, a, b }) => [id, index, a, b]) } : { sounds }),
   };
 }
 
-async function decide(budget, input, request, profile, style, grouped) {
+async function decide(budget, input, request, profile, style, grouped, review) {
   const system = grouped ? speechProfiles[profile].name + '风格。' + groupedPrompt : titlePrompt;
   const data = modelData(input, request, grouped);
+  if (review) data.review = '保护区全部保留。疑似重录、重复表达或关键型号存疑，列入 doubts:[{ids:["0.1","0.2"],reason:"简短说明判断和建议"}] 待用户决定，先保留。';
   let reply = budget.state.reply;
   for (;;) {
     if (!reply) {
@@ -475,30 +478,41 @@ async function decide(budget, input, request, profile, style, grouped) {
       try {
         reply = await budget.request(system, data);
       } catch (e) {
-        if (!(e instanceof SyntaxError) || budget.state.calls.length > budget.cap.repairs) throw e;
+        if (budget.state.calls.length > budget.cap.repairs) throw e;
+        if (review && e.name === 'TimeoutError') {
+          budget.remaining();
+          data.error = '前一次请求超时，请直接返回简短方案，存疑部分保留并列入 doubts。';
+          continue;
+        }
+        if (!(e instanceof SyntaxError)) throw e;
         data.error = '上次不是完整 JSON，只返回精简合法对象';
         continue;
       }
     }
     try {
-      const checked = grouped ? proofread(input, reply) : reply;
-      const compiled = grouped
-        ? compileStyledSpeech(input, selectCuts(input, checked), style, profile)
-        : compileSpeech(input, reply, style);
-      compiled.uncertain = checked.uncertain;
+      const compile = (choice) => {
+        const checked = grouped ? proofread(input, choice) : choice;
+        const compiled = grouped
+          ? compileStyledSpeech(input, selectCuts(input, checked), style, profile)
+          : compileSpeech(input, choice, style);
+        compiled.uncertain = checked.uncertain;
+        if (grouped) {
+          if (input.sources.some((s) => s.peakDb >= -2)) compiled.recipe.gain = 0.9;
+          check(
+            compiled.recipe.picks.length || compiled.recipe.captions.some((c) => /<c\./.test(c[2])),
+            '需要有效的本句关键词'
+          );
+          check(compiled.sounds.length || compiled.duration < 3, '缺少可用音效或安全起音位置');
+        }
+        return compiled;
+      };
+      if (review) return collectReview({ input, reply, compile, repeatedLines, ...review });
+      const compiled = compile(reply);
       const pairs = repeatedLines(compiled.recipe.captions);
       check(
         !pairs.length || (typeof reply.repeatEvidence === 'string' && reply.repeatEvidence.trim()),
         '相邻重复话术 ' + JSON.stringify(pairs) + '，重录只保留完整一遍，确需重复演示请在 repeatEvidence 说明理由'
       );
-      if (grouped) {
-        if (input.sources.some((s) => s.peakDb >= -2)) compiled.recipe.gain = 0.9;
-        check(
-          compiled.recipe.picks.length || compiled.recipe.captions.some((c) => /<c\./.test(c[2])),
-          '需要有效的本句关键词'
-        );
-        check(compiled.sounds.length || compiled.duration < 3, '缺少可用音效或安全起音位置');
-      }
       return compiled;
     } catch (e) {
       if (budget.state.calls.length > budget.cap.repairs) throw e;
@@ -509,7 +523,13 @@ async function decide(budget, input, request, profile, style, grouped) {
   }
 }
 
-export async function runBatch({
+export async function runBatch(options) {
+  if (!options.review || !options.route) return executeBatch(options);
+  return reviewBatch(options, executeBatch);
+}
+
+async function executeBatch({
+  planning, decisions, advise,
   cli,
   ask,
   skill,
@@ -548,6 +568,7 @@ export async function runBatch({
   const summaries = [];
   for (const id of ids) {
     signal.throwIfAborted();
+    if (decisions && !decisions.has(id)) continue;
     const name = list.timelines.find((t) => t.id === id).name;
     const budget = await speechBudget({
       cacheDir: turnId && cacheDir,
@@ -555,7 +576,9 @@ export async function runBatch({
       mode,
       signal,
       records,
-      ask,
+      ask: planning && advise
+        ? (...args) => (budget.state.calls.length > 1 ? advise : ask)(...args)
+        : ask,
       notify,
       name,
       route: '口播引擎 · ' + config.name,
@@ -613,9 +636,26 @@ export async function runBatch({
         base && analysis && (!state.analysis || (state.analysis === analysis && state.base === base)),
         '素材或时间线已变化，未复用旧方案'
       );
+      check(!state.originalRev || state.originalRev === target.rev, '原片版本已变更，未提交');
       Object.assign(state, { base, analysis, originalRev: target.rev });
       const input = { speakerHint: route.speakerHint, ...speechInput(rows, grouped), sounds: [...files.keys()] };
-      const compiled = await decide(budget, input, route.text, profile, style, grouped);
+      const review = planning ? { name, id, projectId: target.projectId } : undefined;
+      const approved = decisions?.get(id);
+      if (approved) {
+        check(approved.key === key && approved.rev === target.rev && approved.base === base && approved.analysis === analysis, '等待期间目标或风格已变化，未提交');
+        if (approved.hold) {
+          row.held = true;
+          progress('按你的选择暂缓');
+          continue;
+        }
+      }
+      const compiled = approved?.compiled ?? await decide(budget, input, route.text, profile, style, grouped, review);
+      if (planning) {
+        row.planned = true;
+        planning.set(id, { ...compiled, key, rev: target.rev, base, analysis });
+        progress('方案已就绪');
+        continue;
+      }
       remaining();
       progress('编排字幕与音效');
       pack = await packageFiles(folder, skill, compiled, files, signal, searchPath);
@@ -694,12 +734,13 @@ export async function runBatch({
   return summaries;
 }
 
-export const isSpeechBatchCandidate = (meta, model) => !!speechRoute(meta, model);
+export const isSpeechBatchCandidate = (meta, model) => !!speechCandidate(meta, model);
 export function batchSummary(rows) {
   return (
     rows
       .map((r) => {
         const timing = ' · ' + (r.elapsedMs / 1000).toFixed(1) + ' 秒 · ' + r.requests + ' 次模型请求';
+        if (r.held) return '**' + r.name + '** 已暂缓，未写入' + timing;
         if (r.error) return '**' + r.name + '** ' + (r.saved ? '已提交，待复查' : '未完成') + timing + '\n\n' + r.error;
         const warning = r.report
           .split('\n')

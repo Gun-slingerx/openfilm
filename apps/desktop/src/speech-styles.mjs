@@ -346,6 +346,7 @@ export function compileStyledSpeech(input, decision, style, profile) {
   if (points.size < 6) for (const row of rows) points.add(sec((row.start + row.end) / 2));
   const checks = [...points].filter((t) => t >= 0 && t < duration).sort((a, b) => a - b);
   return {
+    cueIds: rows.map(row => row.id),
     titles: [],
     reviewed,
     sounds,

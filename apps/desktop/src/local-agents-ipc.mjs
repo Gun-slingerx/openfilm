@@ -46,7 +46,7 @@
  */
 import { mySkillsDir } from 'openfilm/skills';
 import { boundCli, flashClient, runBatch, batchSummary } from './speech-batch.mjs';
-import { speechRoute } from './speech-route.mjs';
+import { speechCandidate, recognizeSpeechIntent } from './speech-route.mjs';
 import { editMetrics } from './edit-metrics.mjs';
 import { timelineTools } from './timeline-tools.mjs';
 import { randomUUID } from 'node:crypto';
@@ -433,16 +433,24 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       entry.timelines?.begin(meta);
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
       let batch;
-      const route = turn && meta.speech && (!recovering || meta.speech.engineResume) && entry.agent === 'deepseek' && !opts.images?.length && speechRoute(meta, entry.session.modelNow, entry.info?.configOptions);
-      if (meta?.speech?.engineResume && !route) throw Error('当前模型或剪辑目标与口播任务不匹配，未转入常规对话。');
-      if (route) {
+      const candidate = turn && meta.speech && (!recovering || meta.speech.engineResume) && entry.agent === 'deepseek' && !opts.images?.length && speechCandidate(meta, entry.session.modelNow, entry.info?.configOptions);
+      if (meta?.speech?.engineResume && !candidate) throw Error('当前模型或剪辑目标与口播任务不匹配，未转入常规对话。');
+      let apiKey;
+      if (candidate) {
         turn.batchHandled = true;
-        if (!entry.timelines) throw Error('口播引擎未取得时间线连接，未启动剪辑。');
-        const apiKey = await readDeepseekKey();
+        apiKey = await readDeepseekKey();
         if (!apiKey) throw Error('口播引擎需要当前配置的 DeepSeek API 密钥，未启动剪辑。');
         if (turn.stopRequested) throw Error('已停止');
-        const controller = turn.batchAbort = new AbortController();
-        const records = turn.batchRecords = [];
+        turn.batchAbort = new AbortController();
+        turn.batchRecords = [];
+        const intent = await recognizeSpeechIntent(candidate, flashClient(apiKey, turn.batchAbort.signal, turn.batchRecords, 'off'));
+        turn.batchAbort.signal.throwIfAborted();
+        turn.batchHandled = intent !== 'other';
+        turn.file.write('speech-intent', { intent, engine: turn.batchHandled });
+      }
+      if (candidate && turn.batchHandled) {
+        if (!entry.timelines) throw Error('口播引擎未取得时间线连接，未启动剪辑。');
+        const route = candidate, controller = turn.batchAbort, records = turn.batchRecords;
         const emit = update => send(entry, key, { kind: 'update', update });
         const searchPath = [binDir, (await loginShellVariables({staleOk:true})).PATH, process.env.PATH, fallbackDir].filter(Boolean).join(delimiter);
         const cli = boundCli(entry.cwd, { ...env, ...entry.timelines.env, PATH: searchPath, OPENFILM_AGENT:'app:'+meta.sessionId }, controller.signal);
@@ -457,17 +465,34 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
             cacheDir: env.OPENFILM_HOME && join(env.OPENFILM_HOME, 'cache', 'speech'),
             skill:join(mySkillsDir(), route.profile), signal:controller.signal,
             ask:flashClient(apiKey, controller.signal, records, route.effort),
+            advise:flashClient(apiKey, controller.signal, records, 'off'),
+            review: questions => new Promise(resolve => {
+              controller.signal.throwIfAborted();
+              const requestId = randomUUID();
+              snapshot = { ...snapshot, timeline:'智能协作', stage:'等待确认 · '+questions.length+' 个问题' };
+              update('in_progress');
+              entry.pending.set(requestId, answers => {
+                entry.pending.delete(requestId);
+                tellAsking();
+                resolve(answers);
+              });
+              send(entry, key, { kind:'question', requestId, toolCallId:null, message:'剪辑决策', questions });
+              tellAsking();
+              noticeAsking(entry, requestId);
+            }),
             notify: (_text, progress) => { snapshot=progress; update('in_progress'); },
           });
           const failed = batch.filter(row => row.error).length;
-          if (batch.length > 1) {
-            snapshot = { ...snapshot, timeline:'口播剪辑', stage: '完成 '+(batch.length-failed)+'/'+batch.length+' 条',
+          const held = batch.filter(row => row.held).length;
+          if (batch.length > 1 || held) {
+            snapshot = { ...snapshot, timeline:'口播剪辑', stage: '完成 '+(batch.length-failed-held)+'/'+batch.length+' 条'+(held?' · 暂缓 '+held+' 条':''),
               ...Object.fromEntries(['elapsedMs','requests','input','cached','output'].map(k=>[k,batch.reduce((n,r)=>n+r[k],0)])),
               ...Object.fromEntries(['maxMs','maxRequests','maxInput','maxOutput'].map(k=>[k,snapshot[k]*batch.length])),
               partial:batch.some(row=>row.partial) };
           }
           update(failed ? 'failed' : 'completed');
-          entry.lastBatch = batchSummary(batch);
+          const extra = records.filter(r => ['口播意图识别','协作建议','理解修改意见'].includes(r.stage)).length;
+          entry.lastBatch = batchSummary(batch) + (extra ? '\n\n整批另用 '+extra+' 次模型请求处理意图和协作建议。' : '');
           emit({sessionUpdate:'agent_message_chunk',content:{type:'text',text:entry.lastBatch}});
         } catch (error) {
           update('failed');

@@ -134,6 +134,10 @@ export interface LocalAgentRunningTurn {
 
 /** A question a local agent asks the user (read by the shell from the ACP form, see formQuestions in apps/desktop/src/agents.mjs). */
 export interface LocalAgentQuestion {
+  speechReview?: {
+    reason: string; ai?: boolean; selected?: string; note?: string;
+    preview: Array<{ projectId?: string; src: string; start: number; end: number; index: number }>;
+  };
   id: string;
   question: string;
   header: string | null;

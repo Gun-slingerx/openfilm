@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { speechRoute, resolveSpeechTargets, limits } from './speech-route.mjs';
+import { speechCandidate, recognizeSpeechIntent, resolveSpeechTargets, limits } from './speech-route.mjs';
 import { speechBudget } from './speech-budget.mjs';
 import { proofread } from './speech-proofread.mjs';
 import { batchSummary, flashClient, runBatch, selectCuts, speechInput } from './speech-batch.mjs';
@@ -14,7 +14,7 @@ const meta = {
   turn: { localAgent: { model: 'DeepSeek · High' } },
 };
 const request = 'skill “local-zhugo-nongji-koubo” 剪辑包装时间线07';
-const route = (prompt = request, options = {}) => speechRoute({ ...meta, prompt, ...options }, model);
+const route = (prompt = request, options = {}) => speechCandidate({ ...meta, prompt, ...options }, model);
 const list = {
   initial: 'b',
   timelines: [
@@ -45,7 +45,7 @@ test('single, explicit ranges, fixed and recoveries use the same profile, permis
     { id: 'model', currentValue: model },
     { id: 'reasoning_effort', currentValue: 'max' },
   ];
-  const fixed = speechRoute(
+  const fixed = speechCandidate(
     { ...meta, speech: { ...speech, fixedTimelineId: 'b' }, fixedTarget: true },
     'stale',
     options
@@ -81,7 +81,7 @@ test('desktop skill messages preserve space-separated targets even with a differ
   ]) {
     const skill = 'local-' + profile + '-nongji-koubo';
     const request = 'skill “' + skill + '” 剪辑包装时间线' + numbers;
-    const r = speechRoute({ ...meta, speech: { skills: [skill], request, hasReferences: false } }, null, [
+    const r = speechCandidate({ ...meta, speech: { skills: [skill], request, hasReferences: false } }, null, [
       { id: 'model', currentValue: model },
       { id: 'reasoning_effort', currentValue: 'high' },
     ]);
@@ -89,9 +89,11 @@ test('desktop skill messages preserve space-separated targets even with a differ
     assert.deepEqual(resolveSpeechTargets(index, r), expected, request);
   }
 });
-test('invalid timeline lists fail before binding or any model request', async () => {
+test('invalid timeline lists fail before binding or an edit plan request', async () => {
   for (const text of ['06 06', '06 08', '06 07 99', '07 06-05']) {
-    const selected = route('', { speech: { ...speech, request: '剪辑包装时间线' + text } });
+    const selected = route('', {
+      speech: { ...speech, request: '剪辑包装时间线' + text },
+    });
     assert.ok(selected);
     await assert.rejects(
       runBatch({
@@ -106,7 +108,10 @@ test('invalid timeline lists fail before binding or any model request', async ()
     );
   }
   for (const text of ['06,,07', '06|07', '06-']) {
-    assert.throws(() => route('', { speech: { ...speech, request: '剪辑包装时间线' + text } }), /未调用模型/);
+    const invalid = route('', {
+      speech: { ...speech, request: '剪辑包装时间线' + text },
+    });
+    assert.throws(() => resolveSpeechTargets(list, invalid), /时间线/);
   }
 });
 test('millisecond VTT rounding at the source end does not trigger a spurious removal or retry', () => {
@@ -120,7 +125,7 @@ test('millisecond VTT rounding at the source end does not trigger a spurious rem
     /保护区/
   );
 });
-test('questions, revisions, exclusions, other skills and reference-based requests stay out of full edits', () => {
+test('questions and revisions are classified even without action words, unsupported contexts are excluded', async () => {
   for (const text of [
     '检查时间线07的剪辑效果',
     '剪辑下一条时间线',
@@ -137,8 +142,11 @@ test('questions, revisions, exclusions, other skills and reference-based request
     '帮我调整剪辑',
     '复制剪辑',
     '剪辑后导出',
-  ])
-    assert.equal(route('', { speech: { ...speech, request: text } }), undefined, text);
+  ]) {
+    const candidate = route('', { speech: { ...speech, request: text } });
+    assert.ok(candidate);
+    assert.equal(await recognizeSpeechIntent(candidate, async () => ({ intent: 'other' })), 'other');
+  }
   for (const flags of [
     { hasReferences: true },
     { folderBatch: true },
@@ -146,8 +154,127 @@ test('questions, revisions, exclusions, other skills and reference-based request
     { skills: [...speech.skills, 'second'] },
   ])
     assert.equal(route('', { speech: { ...speech, ...flags } }), undefined);
-  assert.equal(speechRoute({ ...meta, prompt: request }, '["deepseek-account","deepseek-flash"]'), undefined);
+  assert.equal(speechCandidate({ ...meta, prompt: request }, '["deepseek-account","deepseek-flash"]'), undefined);
 });
+test('one short Flash call per instruction, including continuation, colloquial edits and multiple targets', async (t) => {
+  const index = {
+    initial: 'third',
+    timelines: [
+      { id: 'second', name: '时间线 02' },
+      { id: 'third', name: '时间线 03' },
+    ],
+  };
+  const records = [];
+  let answer;
+  const api = t.mock.method(globalThis, 'fetch', async (_, req) => {
+    const body = JSON.parse(req.body);
+    assert.equal(body.model, 'deepseek-flash');
+    assert.equal(body.thinking.type, 'disabled');
+    assert.equal(body.max_tokens, 128);
+    assert.equal(body.messages.length, 2);
+    assert.equal(body.tools, undefined);
+    return {
+      ok: true,
+      json: async () => ({
+        model: body.model,
+        usage: {
+          prompt_tokens: 300,
+          prompt_cache_hit_tokens: 100,
+          completion_tokens: 15,
+        },
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: JSON.stringify(answer) },
+          },
+        ],
+      }),
+    };
+  });
+  const ask = flashClient('test-only', new AbortController().signal, records, 'off');
+  for (const [text, intent, targets, ids] of [
+    ['剪辑包装时间线02 03', 'edit', [2, 3], ['second', 'third']],
+    ['剪辑时间线02', 'edit', [2], ['second']],
+    ['继续剪辑时间线02', 'continue', [2], ['second']],
+    ['时间线02那条麻烦接着弄完吧', 'continue', [2], ['second']],
+    ['帮忙把这段整成能发的片子', 'edit', 'current', ['third']],
+    ['时间线02到03两条一块做了吧', 'edit', [2, 3], ['second', 'third']],
+  ]) {
+    const candidate = route('private history', {
+      speech: { ...speech, request: text },
+    });
+    answer = { intent, targets };
+    const n = api.mock.callCount();
+    assert.equal(await recognizeSpeechIntent(candidate, ask), intent);
+    assert.equal(api.mock.callCount(), n + 1);
+    const body = JSON.parse(api.mock.calls[n].arguments[1].body);
+    assert.deepEqual(JSON.parse(body.messages[1].content), {
+      request: text,
+      fixed: false,
+    });
+    assert.deepEqual(resolveSpeechTargets(index, candidate), ids);
+    assert.equal(records[n].stage, '口播意图识别');
+    assert.equal(records[n].answer.usage.input, 200);
+  }
+});
+
+test('ambiguous, inconsistent, malformed and failed decisions cannot initiate an edit or a tool loop', async () => {
+  const selected = route();
+  for (const reply of [
+    null,
+    {},
+    { intent: 'unknown' },
+    { intent: 'other', targets: [7] },
+    { intent: 'clarify' },
+    { intent: 'continue', targets: [6] },
+    { intent: 'edit', targets: 'current' },
+    { intent: 'edit', targets: [7, 6] },
+  ]) {
+    await assert.rejects(
+      recognizeSpeechIntent(selected, async () => reply),
+      /口播|时间线/
+    );
+  }
+  await assert.rejects(
+    recognizeSpeechIntent({ ...selected, text: '继续' }, async () => ({ intent: 'continue', targets: 'current' })),
+    /请明确/
+  );
+  const fixed = { ...selected, fixed: true, fixedId: 'b' };
+  assert.equal(
+    await recognizeSpeechIntent(fixed, async () => ({
+      intent: 'edit',
+      targets: 'fixed',
+    })),
+    'edit'
+  );
+  await assert.rejects(
+    recognizeSpeechIntent(fixed, async () => ({
+      intent: 'edit',
+      targets: [7],
+    })),
+    /不一致/
+  );
+  const skip = () => assert.fail('unexpected model call');
+  assert.equal(await recognizeSpeechIntent({ ...selected, resumeOnly: true }, skip), 'resume');
+  await assert.rejects(recognizeSpeechIntent({ ...selected, text: '字'.repeat(2000) }, skip), /过长/);
+  let calls = 0;
+  await assert.rejects(
+    recognizeSpeechIntent(selected, async (_stage, _prompt, _data, opts) => {
+      calls++;
+      assert.equal(opts.timeout, 12000);
+      throw new DOMException('timeout', 'TimeoutError');
+    }),
+    /识别失败/
+  );
+  assert.equal(calls, 1);
+  await assert.rejects(
+    recognizeSpeechIntent(selected, async () => {
+      throw new DOMException('cancel', 'AbortError');
+    }),
+    { name: 'AbortError' }
+  );
+});
+
 test('speech evidence cannot override gestures, unsupported intervals, value or unit changes', () => {
   const source = {
     src: 'video',
@@ -246,7 +373,7 @@ test('Flash records token usage even on truncation, honors model selection and d
   assert.equal(records[0].answer.usage.cacheRead, 10);
   assert.doesNotMatch(JSON.stringify(records), /secret|private/);
 });
-test('one request per target, no route API, partial failure, resume skips a committed target and reuses the pending decision', async (t) => {
+test('one plan per target, partial failure, resume skips committed target and reuses pending decision', async (t) => {
   const root = await make(t);
   const folder = (id) => join(root, id);
   const skill = join(root, 'profile');
@@ -308,6 +435,23 @@ test('one request per target, no route API, partial failure, resume skips a comm
     records,
     skill,
   };
+  const trial = {
+    ...opts, turnId: 'collaboration', records: [],
+    ask: async () => { throw new DOMException('timed out', 'TimeoutError'); },
+    advise: async (stage) => {
+      if(stage === '协作建议') return {tips:[]};
+      return {picks:[{id:'0.0',focus:'新款'}], doubts:[{ids:['0.0'],reason:'确认型号'}]};
+    },
+    review: async questions => {
+      assert.equal(questions.length,2);
+      assert.equal(committed.size,0);
+      return Object.fromEntries(questions.map(q=>[q.id,{label:'暂缓这条时间线'}]));
+    },
+  };
+  const held = await runBatch(trial);
+  assert(held.every(row=>row.held && row.requests===2));
+  assert.equal(committed.size,0);
+  scanned.length=0;
   const rows = await runBatch(opts);
   assert.match(batchSummary(rows), /mix -17/);
   assert.match(batchSummary(rows), /未完成/);
@@ -368,4 +512,57 @@ test('a trailing false start needs precise evidence at the media boundary, witho
   assert.equal(row.correct['0.1'][1], '下期见');
   assert.equal(source.speech[1][2], '下期见，我们再。');
   assert(!proofread({ sources: [{ ...source, duration: 6 }] }, {}).correct['0.1']);
+});
+
+test('desktop dispatch uses semantic decisions before any tool loop, including after cancellation', async (t) => {
+  const { AgentSession } = await import('./agents.mjs');
+  const { registerLocalAgentIpc } = await import('./local-agents-ipc.mjs');
+  const { logsDir } = await import('./chat-store.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const cwd = await make(t);
+  const handlers = new Map();
+  registerLocalAgentIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, {
+    trusted: () => true, env: { OPENFILM_HOME: cwd }, readDeepseekKey: async () => 'test-only',
+  });
+  const event = { sender: { once() {}, isDestroyed: () => false, send() {} } };
+  const call = (method, params) => handlers.get('desktop:local-agents:' + method)(event, params);
+  t.mock.method(AgentSession.prototype, 'start', async () => ({ configOptions: [{ id: 'model', currentValue: model }] }));
+  t.mock.method(AgentSession.prototype, 'cancel', async () => {});
+  const regular = t.mock.method(AgentSession.prototype, 'prompt', async () => 'end_turn');
+  const started = await call('start', { agent: 'deepseek', cwd });
+  assert.equal(started.ok, true);
+  const key = started.key;
+  const send = (turnId, request) => call('prompt', {
+    key, text: 'expanded prompt', meta: { ...meta, turnId, speech: { ...speech, request } },
+  });
+  let reply;
+  const pending = Promise.withResolvers();
+  const api = t.mock.method(globalThis, 'fetch', async (_, req) => {
+    if (!reply) {
+      pending.resolve();
+      return new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(req.signal.reason)));
+    }
+    return { ok: true, json: async () => ({
+      model: 'deepseek-flash', usage: { prompt_tokens: 120, completion_tokens: 10 },
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }],
+    }) };
+  });
+  const cancelled = send('local:cancel', '时间线02帮忙做一下');
+  await Promise.race([pending.promise, cancelled.then(() => assert.fail('classifier skipped'))]);
+  await call('cancel', { key });
+  assert.equal((await cancelled).stopReason, 'cancelled');
+  // No Studio connection: an edit must stop at the engine boundary without touching any project.
+  reply = { intent: 'continue', targets: [2] };
+  const edit = await send('local:edit', '继续剪辑时间线02');
+  assert.match(edit.error, /口播引擎未取得时间线连接/);
+  reply = { intent: 'clarify' };
+  assert.match((await send('local:unknown', '继续')).error, /请说明/);
+  assert.equal(regular.mock.callCount(), 0);
+  reply = { intent: 'other' };
+  assert.equal((await send('local:chat', '剪辑需要多久？')).ok, true);
+  assert.equal(regular.mock.callCount(), 1);
+  assert.equal(api.mock.callCount(), 4);
+  const record = JSON.parse(await readFile(join(logsDir(cwd), 'local-edit.model.jsonl'), 'utf8'));
+  assert.equal(record.stage, '口播意图识别');
+  assert.equal(record.answer.usage.input, 120);
 });

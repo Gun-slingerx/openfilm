@@ -153,7 +153,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     record({ action, id, name: item.name, rev: film.rev, commit: t.snapshots.get(id).commit });
     // Binding selects the destination. Its existing clips can include packaging.
     const { sources, ...destination } = summary;
-    return { ...destination, cues, folder: path, binding: t.binding.handle };
+    return { ...destination, projectId: project.id, cues, folder: path, binding: t.binding.handle };
   }
 
   // Serialize only target changes and lease registration, never the media work itself.
