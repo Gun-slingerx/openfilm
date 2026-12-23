@@ -38,6 +38,12 @@ import { loginShellVariables } from './environment.mjs';
 import { deliverySelection } from './workbench-skills.mjs';
 
 import { referenceIds } from 'openfilm/kernel/speech-skills';
+// Keep old references resolvable in saved messages and fall back if a replacement is unavailable.
+const mergedInto = new Map([
+  ['local/cutflow-rough-cut', 'local/cutflow-koubo'],
+  ['local/openfilm-talking-head', 'local/cutflow-koubo'],
+  ['local/cutflow-segments', 'local/cutflow-asr'],
+]);
 const priority = new Map(['cutflow-koubo', ...referenceIds].map((id, i) => ['local/' + id, i]));
 
 const require = createRequire(import.meta.url);
@@ -91,9 +97,11 @@ export function registerSkillsIpc(ipcMain, { trusted, projects, dataDir, mine, p
     const allowed = new Set(store.allowed(agent));
     const { usable } = await offered(cwd);
     const delivery = await deliverySelection(dataDir, cwd, usable);
+    const available = new Set(usable.map(s => s.uid));
+    const visible = usable.filter(s => !available.has(mergedInto.get(s.uid)));
     return {
       /* installed and on (Studio's Skills) */
-      openfilm: usable.map(shown).sort((a, b) => (priority.get(a.uid) ?? 100) - (priority.get(b.uid) ?? 100)),
+      openfilm: visible.map(shown).sort((a, b) => (priority.get(a.uid) ?? 100) - (priority.get(b.uid) ?? 100)),
       ...(delivery ? { delivery: { ...delivery, project: cwd } } : {}),
       own: { agent, filtered: FILTERED_AGENTS.includes(agent), skills: (await agentOwn(agent, cwd)).map((s) => ({ name: s.name, description: s.description, folder: s.folder, allowed: allowed.has(s.name) })) },
       mine,

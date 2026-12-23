@@ -44,7 +44,7 @@ test('an IP binding selects an enabled, matching installation in its delivery pr
   assert.equal((await list(project)).unavailable, true);
 });
 
-test('chat picker offers every speech reference with its Chinese title and readable page', async t => {
+test('chat picker consolidates speech steps while saved references remain readable', async t => {
   const {fileURLToPath} = await import('node:url');
   const {referenceIds, steps, styles} = await import('openfilm/kernel/speech-skills');
   const {packs} = await import('openfilm/kernel/speech-packs');
@@ -58,7 +58,12 @@ test('chat picker offers every speech reference with its Chinese title and reada
   const request={project:dataDir,agent:'byok'};
   const {openfilm} = await handlers.get('desktop:skills:list')({},request);
   const names = referenceIds.map(id=>'local-'+id);
+  assert.ok(openfilm.some(s=>s.uid==='local/cutflow-koubo'));
   for (const id of referenceIds) {
+    if (['cutflow-rough-cut','cutflow-segments'].includes(id)) {
+      assert.ok(!openfilm.some(s=>s.uid==='local/'+id));
+      continue;
+    }
     const row = openfilm.find(s=>s.name==='local-'+id);
     assert.equal(row?.shown?.title['zh-CN'],steps[id] ?? packs[styles[id]][0]);
   }

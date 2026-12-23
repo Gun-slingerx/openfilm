@@ -3,7 +3,7 @@ import { packNames, packs, packRules } from './speech-packs.mjs';
 // Individual operations can be combined, but none implies permission to run the whole workflow.
 export const steps = {
   'cutflow-rough-cut': '口播粗剪',
-  'cutflow-asr': '字幕识别与校对',
+  'cutflow-asr': '字幕识别、校对与语义分句',
   'cutflow-segments': '字幕语义分句',
   'cutflow-motion': '字幕动效',
   'cutflow-sfx': '字幕音效搭配',
@@ -15,7 +15,8 @@ export const referenceIds = [...Object.keys(steps), ...Object.keys(styles)];
 export function speechReferences(names) {
   const ids = [...new Set(names.map((name) => name.replace(/^local-/, '')))];
   return {
-    operations: ids.filter((id) => Object.hasOwn(steps, id)),
+    operations: ids.filter((id) => Object.hasOwn(steps, id) &&
+      !(id === 'cutflow-segments' && ids.includes('cutflow-asr'))),
     presets: ids.filter((id) => Object.hasOwn(styles, id)).map((id) => styles[id]),
     workflows: ids.filter((id) => !referenceIds.includes(id)),
   };
