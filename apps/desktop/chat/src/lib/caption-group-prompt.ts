@@ -1,6 +1,9 @@
 // Use the current message's skill pills, including on turns where SKILL.md was already sent.
 import { chatRules } from 'openfilm/kernel/speech-packs';
+import { referenceRules } from 'openfilm/kernel/speech-skills';
 export function captionGroupPrompt(skills: readonly string[]): string {
+  const selected = referenceRules(skills);
+  if (selected) return '\n\n' + chatRules + '\n' + selected;
   const zhugo = skills.includes('zhugo-nongji-koubo');
   const rules = skills.some((s) => s.endsWith('-nongji-koubo') || s.endsWith('cutflow-koubo'))
     ? '\n\n' + chatRules

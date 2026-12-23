@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 6,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "经典农机风"
+  },
+  "summary": {
+    "zh-CN": "left / up / fade · 轻点、轻扫"
+  }
+}

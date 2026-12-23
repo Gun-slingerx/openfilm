@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 7,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "工业科技风"
+  },
+  "summary": {
+    "zh-CN": "left / right / up · 机械卡扣、电子确认"
+  }
+}

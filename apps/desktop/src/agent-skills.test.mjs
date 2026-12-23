@@ -123,7 +123,7 @@ test("OpenCode: every skill denied but its own, OpenFilm's and those let in; Pi:
   const kimi = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome });
   assert.deepEqual(kimi.log, { openfilm: names, allowed: [], mcpAllowed: [], filtered: false, mcpFiltered: false });
   /* by its full name, saying whose it is; the rest of it links (a junction on Windows) to the project's own folder */
-  assert.match(readFileSync(join(pi.piSkills.paths[0], 'project-brand', 'SKILL.md'), 'utf8'), /^---\nname: project-brand\n[\s\S]*> OpenFilm skill `project\/brand`, by this project\./);
+  assert.match(readFileSync(join(pi.piSkills.paths[0], 'project-brand', 'SKILL.md'), 'utf8'), /^---\nname: project-brand\n[\s\S]*> CutFlow skill `project\/brand`, by this project\./);
   /* the browser's door of the session's project (browser-door.mjs), given with the connectors' doors */
   const door = { name: 'openfilm-browser', title: 'Browser', type: 'http', url: 'http://127.0.0.1:9/secret' };
   const browsing = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome, browserFor: async () => door });
@@ -184,7 +184,7 @@ test('two skills of a name are both given, each by its full name (owner-name), i
   const pi = await sessionSkills('byok', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.openfilmHome, 'skills'), prefsHome: w.openfilmHome });
   assert.ok(pi.piSkills.names.includes('project-brand') && pi.piSkills.names.includes('local-brand'));
   const folder = join(pi.piSkills.paths[0], 'local-brand');
-  assert.match(readFileSync(join(folder, 'SKILL.md'), 'utf8'), /^---\nname: local-brand\ndescription: My brand\n---\n\n> OpenFilm skill `local\/brand`, by you\.\n\n/);
+  assert.match(readFileSync(join(folder, 'SKILL.md'), 'utf8'), /^---\nname: local-brand\ndescription: My brand\n---\n\n> CutFlow skill `local\/brand`, by you\.\n\n/);
   assert.equal(readFileSync(join(folder, 'look.css'), 'utf8'), 'body {}');
   assert.equal(readFileSync(join(folder, 'scripts', 'make.sh'), 'utf8'), 'echo');
   assert.match(readFileSync(join(mine, 'SKILL.md'), 'utf8'), /^---\nname: brand\n/, 'its own file untouched');

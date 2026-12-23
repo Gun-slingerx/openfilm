@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "order": 1,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "口播粗剪"
+  },
+  "summary": {
+    "zh-CN": "保留完整表达、无对白演示和现场原声，删除明确重录及无效停顿。"
+  }
+}

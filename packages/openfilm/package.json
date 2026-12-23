@@ -47,6 +47,7 @@
     "./kernel/browser-memory": "./src/browser-memory.mjs",
     "./kernel/webvtt": "./src/webvtt.mjs",
     "./kernel/speech-packs": "./src/speech-packs.mjs",
+    "./kernel/speech-skills": "./src/speech-skills.mjs",
     "./kernel/color/page-grade": "./src/color/page-grade.mjs",
     "./kernel/encoders": "./src/encoders.mjs",
     "./kernel/folder-server": "./src/folder-server.mjs",

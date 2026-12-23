@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "order": 5,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "字幕音效搭配"
+  },
+  "summary": {
+    "zh-CN": "结合语义和动画落点配声，优先匹配剪映收藏音效。"
+  }
+}

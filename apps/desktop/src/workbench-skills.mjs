@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { offeredSkills, skillDigest, SKILL_UID } from 'openfilm/skills';
 
 import {packRules,resolvePack} from 'openfilm/kernel/speech-packs';
+import { referenceIds } from 'openfilm/kernel/speech-skills';
 const bindingFile = 'cutflow-skill.json';
 const localized = (words) => words?.['zh-CN'] || words?.zh || words?.en;
 
@@ -13,6 +14,8 @@ export function deliverySkills(env) {
   const { usable } = offeredSkills({ mine, home });
   const catalog = new Map();
   for (const skill of usable) {
+    // Chat operations and style modifiers are not stand-alone order workflows.
+    if (referenceIds.includes(skill.name)) continue;
     if (!SKILL_UID.test(skill.uid) || skill.source === 'project' || catalog.has(skill.uid)) continue;
     const digest = skillDigest(skill.folder);
     if (digest.startsWith('unread-')) continue;

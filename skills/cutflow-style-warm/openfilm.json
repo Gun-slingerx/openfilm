@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 9,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "亲和讲解风"
+  },
+  "summary": {
+    "zh-CN": "up / fade / pop · 轻气泡、清脆提示"
+  }
+}

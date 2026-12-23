@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 8,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "爆款营销风"
+  },
+  "summary": {
+    "zh-CN": "pop / up / left · 盖章、短重音、价格金币"
+  }
+}

@@ -582,3 +582,16 @@ test('generic workflow accepts independent style choices from intent without cha
   assert.equal(r.pack.sound, 'warm');
   assert.deepEqual(resolveSpeechTargets(list, r), ['b']);
 });
+
+test('explicit style pills carry the preset without changing batch targets or escalating partial requests', async () => {
+  const pills = ['local-cutflow-koubo', 'local-cutflow-style-warm'];
+  const selected = route('', {
+    speech: { skills: pills, request: 'skill “local-cutflow-koubo” skill “local-cutflow-style-warm” 剪辑时间线06和07' },
+  });
+  assert.equal(selected.text, '剪辑时间线06和07');
+  await recognizeSpeechIntent(selected, async () => ({ intent: 'edit', targets: [6, 7] }));
+  assert.equal(selected.pack.preset, 'warm');
+  assert.deepEqual(resolveSpeechTargets(list, selected), ['a', 'b']);
+  for (const skills of [pills.slice(1), ['local-cutflow-asr'], [...pills, 'local-cutflow-motion'], [...pills, 'local-cutflow-style-fun']])
+    assert.equal(route('', { speech: { ...speech, skills } }), undefined);
+});

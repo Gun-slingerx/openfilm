@@ -1,5 +1,6 @@
 // Eligibility is structural. Only the intent model decides what the user is asking for.
 import {resolvePack,packNames,packs} from 'openfilm/kernel/speech-packs';
+import { speechReferences, referenceIds } from 'openfilm/kernel/speech-skills';
 export const speechProfiles = {
   'cutflow-koubo': { name:'通用口播',style:'assets/captions.vtt',packaging:'groups',preset:'classic' },
   'zhugo-nongji-koubo': { name: '祝哥', style: 'assets/captions.vtt', packaging: 'groups' },
@@ -12,6 +13,7 @@ export const limits = {
   detailed: { maxRequests: 5, maxInput: 150000, maxOutput: 40000, checks: 6, repairs: 2, maxMs: 300000 },
 };
 
+const stepTag = new RegExp('skill\\s*[“"「](?:local-)?(' + referenceIds.join('|') + ')[”"」]', 'gi');
 const skillPattern = /(?:skill\s*)?[“"'「]?(?:local-)?([\w-]+-koubo)[”"'」]?/gi;
 
 // Routing and binding must agree. Keep digit boundaries before stripping spaces:
@@ -54,10 +56,13 @@ export function speechCandidate(meta, model, options) {
     .normalize('NFKC')
     .trim();
   const tags = [...request.matchAll(skillPattern)].map((m) => m[1]);
-  const names = new Set([...(data?.skills ?? []), ...tags].map((s) => s.replace(/^local-/, '')));
-  const [profile] = names;
-  if (names.size !== 1 || !Object.hasOwn(speechProfiles, profile)) return;
-  const text = request.replace(skillPattern, '').trim();
+  const references = [...request.matchAll(stepTag)].map(m => m[1]);
+  const { operations, workflows, presets } = speechReferences([...(data?.skills ?? []), ...tags, ...references]);
+  // Partial operations and mixed style assignments require the normal, scoped agent tools.
+  if (operations.length || presets.length > 1 || workflows.length !== 1) return;
+  const [profile] = workflows;
+  if (!Object.hasOwn(speechProfiles, profile)) return;
+  const text = request.replace(stepTag, '').replace(skillPattern, '').trim();
   if (!text) return;
   const person = meta.projectTitle?.split(' / ')[1];
   const speakerHint = /^[\p{Script=Han}]{1,3}[哥姐]$/u.test(person ?? '') ? person : undefined;
@@ -65,6 +70,7 @@ export function speechCandidate(meta, model, options) {
     request,
     text,
     profile,
+    ...(presets.length ? { pack: resolvePack({ preset: presets[0] }) } : {}),
     effort,
     speakerHint,
     mode: meta.editMode,
@@ -105,7 +111,13 @@ export async function recognizeSpeechIntent(candidate, ask) {
     throw Error('请明确要继续剪辑的时间线编号。');
   if (JSON.stringify(reply.targets) !== JSON.stringify(expected))
     throw Error('AI 识别的目标与指令不一致，未启动剪辑。请明确时间线编号。');
-  if(reply.pack)candidate.pack=resolvePack(reply.pack);
+  if (reply.pack) {
+    const pack = resolvePack(reply.pack);
+    // An explicitly selected preset wins over an inferred default. Keep named axis overrides.
+    if (!candidate.pack) candidate.pack = pack;
+    else for (const key of ['visual', 'motion', 'sound', 'density'])
+      if (Object.hasOwn(reply.pack, key)) candidate.pack[key] = pack[key];
+  }
   return intent;
 }
 

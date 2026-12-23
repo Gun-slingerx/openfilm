@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "order": 3,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "字幕语义分句"
+  },
+  "summary": {
+    "zh-CN": "按自然短句拆分，保留完整型号、数值与单位。"
+  }
+}

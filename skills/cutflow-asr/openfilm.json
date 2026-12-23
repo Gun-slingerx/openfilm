@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "order": 2,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "字幕识别与校对"
+  },
+  "summary": {
+    "zh-CN": "按成片对白生成可编辑字幕，校对专名、型号、数值和单位。"
+  }
+}

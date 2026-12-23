@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 11,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "趣味互动风"
+  },
+  "summary": {
+    "zh-CN": "pop / right / up · 问答反馈、趣味弹出"
+  }
+}

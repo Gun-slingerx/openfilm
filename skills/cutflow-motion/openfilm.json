@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "order": 4,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "字幕动效"
+  },
+  "summary": {
+    "zh-CN": "为已有字幕的重点词、参数和对比内容选择入场动画。"
+  }
+}

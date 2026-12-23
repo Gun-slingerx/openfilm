@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "kind": "style",
+  "order": 10,
+  "requires": [
+    "film",
+    "media"
+  ],
+  "title": {
+    "zh-CN": "高级纪实风"
+  },
+  "summary": {
+    "zh-CN": "fade / up · 稀疏柔和轻扫"
+  }
+}
