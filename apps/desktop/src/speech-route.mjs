@@ -1,5 +1,7 @@
 // Eligibility is structural. Only the intent model decides what the user is asking for.
+import {resolvePack,packNames,packs} from 'openfilm/kernel/speech-packs';
 export const speechProfiles = {
+  'cutflow-koubo': { name:'通用口播',style:'assets/captions.vtt',packaging:'groups',preset:'classic' },
   'zhugo-nongji-koubo': { name: '祝哥', style: 'assets/captions.vtt', packaging: 'groups' },
   'mago-nongji-koubo': { name: '马哥', style: 'assets/captions.vtt', packaging: 'groups' },
   'zhaojie-nongji-koubo': { name: '赵姐', style: 'captions.vtt', packaging: 'titles' },
@@ -78,6 +80,7 @@ edit：明确委托用已选口播风格把原片做成成片，含口语、委�
 continue：明确接着做未完成的完整剪辑，和 edit 走同一引擎。例如“继续剪辑时间线02”返回 {"intent":"continue","targets":[2]}。
 other：咨询、分析、仅要方案、否定、修改已有成片、只改局部、指定时长、导出等不属于标准整片剪辑的任务。
 clarify：不确定是否授权执行、需要确认、目标含糊、排除某条或要求相互冲突。不要猜。
+如果明确要求选用下列风格做完整成片，在 edit 返回额外 pack 对象，例 {"preset":"tech","sound":"warm","density":"normal"}。preset 必填，visual、motion、sound 可分别覆盖，值从 ${packNames.map(k=>k+'='+packs[k][0]).join('、')} 中选择。密度 low/normal/high。未要求换风格时省略 pack。仅重新包装走 other。
 仅 edit 和 continue 需要 targets。fixed 为真时填 "fixed"。否则按原顺序列出明确的时间线编号整数数组，展开区间，空格分隔的编号分别保留。未指定则 edit 默认 "current"。continue 需明确编号或明确指定当前时间线，单说“继续”归 clarify。`;
 
 // The classifier cannot supply IDs, paths or edits. Its understanding of the
@@ -102,6 +105,7 @@ export async function recognizeSpeechIntent(candidate, ask) {
     throw Error('请明确要继续剪辑的时间线编号。');
   if (JSON.stringify(reply.targets) !== JSON.stringify(expected))
     throw Error('AI 识别的目标与指令不一致，未启动剪辑。请明确时间线编号。');
+  if(reply.pack)candidate.pack=resolvePack(reply.pack);
   return intent;
 }
 

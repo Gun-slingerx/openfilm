@@ -1,7 +1,9 @@
 // Resolve destinations locally. The model selects cuts; only the bound CLI commits the film.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join, relative } from 'node:path';
+import { soundPool } from './speech-sounds.mjs';
+import {coreRules, resolvePack, packs} from 'openfilm/kernel/speech-packs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { readFile, writeFile, copyFile, mkdtemp, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { nodeRuntime } from './node-runtime.mjs';
 import { openfilmCli } from './openfilm-command.mjs';
@@ -301,7 +303,7 @@ async function packageFiles(folder, skill, compiled, files, signal, searchPath) 
       const src = files.get(name),
         file = 'sound-' + Array.from(files.keys()).indexOf(name) + src.slice(src.lastIndexOf('.'));
       if (!onsets.has(name)) {
-        await copyFile(join(skill, 'assets', src), join(dir, file));
+        await copyFile(isAbsolute(src)?src:join(skill, 'assets', src), join(dir, file));
         onsets.set(name, settings.length ? null : await soundOnset(join(dir, file), signal, searchPath));
       }
       if (settings.length) {
@@ -468,8 +470,21 @@ function modelData(input, request, grouped) {
 }
 
 async function decide(budget, input, request, profile, style, grouped, review) {
-  const system = grouped ? speechProfiles[profile].name + '风格。' + groupedPrompt : titlePrompt;
+  const system =
+    coreRules +
+    (grouped
+      ? input.pack
+        ? groupedPrompt
+            .replace('农机口播', '口播')
+            .replace('约8个', '约' + { low: 4, normal: 8, high: 12 }[input.pack.density] + '个') +
+          '每个 pick 可用 motion 从 motions 中按语义选入场，避免连续重复。另返回 sounds:[[句ID,候选编号]]，仅给重要落点配声，按语义选 soundChoices 中最合适的一项，价格之外不用金币，演示原声与普通句留白，无匹配用空数组。'
+        : speechProfiles[profile].name + '风格。' + groupedPrompt
+      : titlePrompt);
   const data = modelData(input, request, grouped);
+  if (input.pack) {
+    data.motions = packs[input.pack.motion][3];
+    data.soundChoices = input.pool.map((s, i) => [i, s.label]);
+  }
   if (review) data.review = '保护区全部保留。疑似重录、重复表达或关键型号存疑，列入 doubts:[{ids:["0.1","0.2"],reason:"简短说明判断和建议"}] 待用户决定，先保留。';
   let reply = budget.state.reply;
   for (;;) {
@@ -502,7 +517,7 @@ async function decide(budget, input, request, profile, style, grouped, review) {
             compiled.recipe.picks.length || compiled.recipe.captions.some((c) => /<c\./.test(c[2])),
             '需要有效的本句关键词'
           );
-          check(compiled.sounds.length || compiled.duration < 3, '缺少可用音效或安全起音位置');
+          check(input.pack || compiled.sounds.length || compiled.duration < 3, '缺少可用音效或安全起音位置');
         }
         return compiled;
       };
@@ -543,27 +558,30 @@ async function executeBatch({
 }) {
   if (!route) return null;
   const { mode, profile } = route;
-  const config = speechProfiles[profile],
-    grouped = config.packaging === 'groups';
+  const config = speechProfiles[profile];
+  let packConfig=resolvePack(route.pack ?? (config.preset?{preset:config.preset}:null));
   const list = JSON.parse(await cli('list-timelines'));
   const ids = resolveSpeechTargets(list, route);
-  const identity = digest([{ ...route, resumeOnly: undefined }, ids]);
+  const identity = digest([{ ...route, pack:undefined, resumeOnly: undefined }, ids]);
   if (cacheDir && turnId) {
     // A resume can include targets not reached yet. Pin the ordered destinations
     // before the first bind so renaming/swapping timeline numbers cannot redirect it.
     const file = join(cacheDir, digest(['targets', turnId]) + '.json');
     await mkdir(cacheDir, { recursive: true, mode: 0o700 });
     if (!route.resumeOnly) {
-      await writeFile(file, JSON.stringify({ identity }), { flag: 'wx', mode: 0o600 }).catch((e) => {
+      await writeFile(file, JSON.stringify({ identity, packConfig }), { flag: 'wx', mode: 0o600 }).catch((e) => {
         if (e.code !== 'EEXIST') throw e;
       });
     }
     const original = await readFile(file, 'utf8').then(JSON.parse, () => null);
+    if(route.resumeOnly)packConfig=resolvePack(original?.packConfig);
     check(original?.identity === identity, '找不到匹配的原任务或目标已变更，未重新执行');
   } else if (route.resumeOnly) throw Error('无法读取原任务进度，未重新执行');
+  const grouped=!!packConfig || config.packaging==='groups';
   const files = new Map();
   for (const f of await readdir(join(skill, 'assets'), { withFileTypes: true }))
     if (f.isFile() && /\.(m4a|mp3|wav)$/i.test(f.name)) files.set(f.name.split(' [')[0], f.name);
+  const pool=packConfig?await soundPool(join(dirname(dirname(skill)),'Saved','剪映音效'),packConfig,files).catch(()=>[]):[];
   const style = await readFile(join(skill, config.style), 'utf8');
   const summaries = [];
   for (const id of ids) {
@@ -599,7 +617,7 @@ async function executeBatch({
           ? cli.withTimeout(remaining(), '--binding', binding, ...args)
           : cli('--binding', binding, ...args);
       };
-      const key = digest([identity, style, folder]);
+      const key = digest(packConfig ? [identity, style, folder,packConfig,pool] : [identity,style,folder]);
       if (state.key && state.key !== key) throw Error('任务或样式已变更，未续写');
       state.key = key;
       await budget.save();
@@ -638,7 +656,7 @@ async function executeBatch({
       );
       check(!state.originalRev || state.originalRev === target.rev, '原片版本已变更，未提交');
       Object.assign(state, { base, analysis, originalRev: target.rev });
-      const input = { speakerHint: route.speakerHint, ...speechInput(rows, grouped), sounds: [...files.keys()] };
+      const input = { pack:packConfig,pool,speakerHint: route.speakerHint, ...speechInput(rows, grouped), sounds: [...files.keys()] };
       const review = planning ? { name, id, projectId: target.projectId } : undefined;
       const approved = decisions?.get(id);
       if (approved) {

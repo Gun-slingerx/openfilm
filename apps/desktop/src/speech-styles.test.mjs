@@ -332,3 +332,22 @@ test('filler-only rows fall back to inline emphasis; real headings still use gro
   assert.equal(cues[0].text, '是<c.key>每分钟90升</c>');
   assert.equal(cues[1].text, '<c.key>下方私信我</c> 咱们来');
 });
+
+test('six interchangeable packs share Zhu cut decisions, cue times, corrections and grouping across IPs', async () => {
+  const { packNames } = await import('openfilm/kernel/speech-packs');
+  const original = compileStyledSpeech(src, plan, style, zhu).recipe;
+  const plain = (r) => r.captions.map(([a, b, s]) => [a, b, s.replace(/<[^>]+>/g, '')]);
+  for (const preset of packNames) {
+    const c = compileStyledSpeech(
+      { ...src, pack: { preset }, pool: [{ key: 'pop.wav', duration: 0.2 }] },
+      { ...plan, sounds: [['0.1', 0]] },
+      style,
+      'zhaojie-nongji-koubo'
+    );
+    assert.deepEqual(c.recipe.keep, original.keep);
+    assert.deepEqual(plain(c.recipe), plain(original));
+    assert.equal(c.sounds.length, 1);
+    const { tracks } = await expand(c);
+    assert.equal(renderGroups(tracks[1]).groups.length, 3);
+  }
+});

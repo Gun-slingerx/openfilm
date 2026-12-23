@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "kind": "workflow",
+  "requires": ["film","media"],
+  "title": {"zh-CN":"通用口播剪辑","en":"Talking-head edit"},
+  "summary": {"zh-CN":"共用自然粗剪、校对与语义分句，可独立指定字幕视觉、动效和配声。"}
+}

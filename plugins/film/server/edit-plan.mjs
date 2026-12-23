@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { stampPack, repack, swapSounds } from './speech-repack.mjs';
 import { randomUUID } from 'node:crypto';
 import { originalMedia, originalVideo, recordRoles } from 'openfilm/kernel/server/timeline-media';
 import { outerProject } from 'openfilm/kernel/project-folder';
@@ -226,6 +227,24 @@ async function compile(film, plan, assets, errors) {
   for (const [i, edit] of plan.tracks.entries()) {
     try {
       const { index, keep, clips, cues, styles, regions, groups, patchGroups } = edit;
+      if (edit.repack !== undefined) {
+        const track = value.tracks[index];
+        if (
+          !Number.isInteger(index) ||
+          !track?.captions ||
+          track.locked ||
+          used.has(index) ||
+          Object.keys(edit).length !== 2
+        )
+          throw Error('Repack needs a single unlocked caption track');
+        const vtt = readVtt(await readFile(assets.path(track.captions.src), 'utf8'));
+        repack(vtt, edit.repack);
+        const src = 'captions/plan-' + randomUUID() + '.vtt';
+        pending.set(src, vtt);
+        track.captions = { ...track.captions, src };
+        used.add(index);
+        continue;
+      }
       const autoOnly = edit.autoGroups !== undefined && cues === undefined;
       if (autoOnly && (Object.keys(edit).some(k => !['index','autoGroups'].includes(k)) || !film.value.tracks[index]?.captions))
         throw Error('Use autoGroups with full cues or alone on an existing caption track');
@@ -307,6 +326,7 @@ async function compile(film, plan, assets, errors) {
     const lookup = await sourceWords(value, assets);
     for (const { row, src, vtt, options, autoOnly, before } of automatic) {
       const selected = autoGroups(vtt, options, lookup, { syncRecall: process.env.CUTFLOW_SPEECH_ENGINE === '1' });
+      if(options.pack && !autoOnly) stampPack(vtt, options.pack,selected.map(s=>s.cueIndex));
       if (!selected.length && autoOnly) {
         row.captions = before.captions;
         pending.delete(src);
@@ -550,6 +570,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     const effects = (plan?.tracks ?? []).flatMap(edit => edit.role === 'new-sfx' ? (edit.clips ?? []).map(c=>c.src) : []);
     if (plan) {
       plan = resolveTracks(plan, film.value.tracks);
+      plan.tracks = plan.tracks.map(edit => edit.swapSounds === undefined ? edit : swapSounds(edit,film.value.tracks));
       if (fast) guardPlan(film, plan, await analyze(root, film, assets, plan.base, undefined, true));
     }
     const { value, pending, summaries = [] } = plan ? await compile(film, plan, assets, errors) : { value: film.value, pending: new Map() };

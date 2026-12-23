@@ -27,6 +27,7 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
         'styles',
         'regions',
         'profile',
+        'pack',
         'picks',
         'sounds',
       ].includes(key),
@@ -112,8 +113,8 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
     }
     if (r.styles) speech.styles = r.styles;
     if (r.regions) speech.regions = r.regions;
-    if (r.picks !== undefined)
-      speech.autoGroups = { profile: r.profile ?? 'speech', picks: r.picks, picksOnly: mode === 'fast' };
+    if (r.picks !== undefined || r.pack)
+      speech.autoGroups = { ...(r.pack ? {pack:r.pack} : {}), profile: r.profile ?? 'speech', picks: r.picks ?? [], picksOnly: mode === 'fast' };
     tracks.push(speech);
   } else
     requireValue(

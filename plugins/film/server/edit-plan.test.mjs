@@ -210,3 +210,68 @@ test('title overlays stay above footage and cannot artificially extend the edit'
   assert.equal(value.tracks[1].clips[0].src, 'title.html');
   assert.equal(value.tracks[2].clips[0].src, 'a.mp4');
 });
+
+test('switch a generated pack without changing cuts, speech or locked sounds', async (t) => {
+  const { root, file, film, plan, apply } = await fixture(t);
+  const { packCSS, resolvePack } = await import('openfilm/kernel/speech-packs');
+  const { readVtt } = await import('openfilm/kernel/webvtt');
+  const { readGroups } = await import('../lib/caption-groups.mjs');
+  const pack = resolvePack({ preset: 'tech' });
+  plan.tracks = [
+    {
+      index: 0,
+      cues: [[0, 2, '新款的2204-6W']],
+      styles: [packCSS(pack)],
+      autoGroups: { profile: 'zhugo-nongji-koubo', pack },
+    },
+  ];
+  const first = await apply({ plan });
+  assert.match(first.lines.join('\n'), /model_number/);
+  const get = async (f) => readVtt(await readFile(file(f.value.tracks[0].captions.src), 'utf8'));
+  const initial = await readProjectFilm(root),
+    old = await get(initial);
+  for (const patch of [{ visual: 'warm' }, { motion: 'film' }]) {
+    const current = await readProjectFilm(root);
+    const changed = await apply({
+      plan: { ...plan, base: await baseFor(root, current), tracks: [{ index: 0, repack: patch }] },
+    });
+    assert.match(changed.lines.join('\n'), /Applied/);
+  }
+  const updated = await readProjectFilm(root),
+    now = await get(updated);
+  assert.deepEqual(updated.value.tracks.slice(1), film.value.tracks.slice(1));
+  assert.deepEqual(now.cues, old.cues);
+  assert.match(now.styles.join(''), /#ffbd78/);
+  assert.match(JSON.stringify([...readGroups(now).values()]), /#ffbd78/);
+});
+
+test('sound replacement preserves manual clips, timing and gain and rejects a stale source', async () => {
+  const { swapSounds } = await import('./speech-repack.mjs');
+  const src = 'assets/related/pack-R123/sound-2.wav';
+  const manual = { id: 'a', src: 'manual.wav', at: 1 };
+  const auto = { id: 'b', src, at: 2, volume: 0.15 };
+  const rows = [{ clips: [manual, auto] }];
+  const edit = { index: 0, swapSounds: [['b', src, 'new.wav']] };
+  const result = swapSounds(edit, rows);
+  assert.deepEqual(result.clips, [manual, { ...auto, src: 'new.wav' }]);
+  assert.throws(() => swapSounds(edit, [result]));
+  assert.throws(() => swapSounds({ index: 0, swapSounds: [['a', 'manual.wav', 'new.wav']] }, rows));
+});
+
+test('repack retains a manually edited group and rejects changed base styles', async () => {
+  const { autoGroups } = await import('./auto-caption-groups.mjs');
+  const { stampPack, repack } = await import('./speech-repack.mjs');
+  const { readGroups, transferGroups } = await import('../lib/caption-groups.mjs');
+  const vtt = { notes: [], styles: [], cues: [{ id: 'c1', text: '新款的2204-6W', start: 0, end: 2 }] };
+  const pack = { preset: 'tech' };
+  autoGroups(vtt, { profile: 'speech', pack }, () => null);
+  stampPack(vtt, pack, [0]);
+  const [g] = readGroups(vtt).values();
+  g.elements[0].color = '#ff0000';
+  vtt.notes = transferGroups(vtt, new Set(), new Map([[g.id, g]])).notes;
+  repack(vtt, { preset: 'warm' });
+  repack(vtt, { preset: 'sales' });
+  assert.deepEqual([...readGroups(vtt).values()], [g]);
+  vtt.styles[0] += ' /* user */';
+  assert.throws(() => repack(vtt, { preset: 'film' }), /手工/);
+});

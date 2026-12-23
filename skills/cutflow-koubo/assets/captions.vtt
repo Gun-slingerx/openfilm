@@ -1,0 +1,11 @@
+WEBVTT
+
+STYLE
+::cue { --font: "Songti SC",serif; --size: 5cqmin; --color: #ffffff; }
+
+REGION
+id:main
+width:70%
+lines:2
+regionanchor:50%,100%
+viewportanchor:45%,76%

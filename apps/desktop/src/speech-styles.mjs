@@ -1,6 +1,7 @@
 // The model addresses source sentences. Everything sent to edit-plan uses the retained timeline.
 import { cueEscape, cueNodes, readVtt } from 'openfilm/kernel/webvtt';
 
+import {resolvePack, packCSS, packs} from 'openfilm/kernel/speech-packs';
 const zhu = 'zhugo-nongji-koubo';
 const ma = 'mago-nongji-koubo';
 // File-specific trims in source seconds, gain and onset relative to the caption.
@@ -271,7 +272,8 @@ function groupPick(row, choice, i, byId, rows, compared) {
 }
 
 export function compileStyledSpeech(input, decision, style, profile) {
-  check(profile === zhu || profile === ma, 'unsupported styled speech profile');
+  const pack=resolvePack(input.pack);
+  check(pack || profile === zhu || profile === ma, 'unsupported styled speech profile');
   const { keep, rows, reviewed, duration, zoom, cuts } = resolveCuts(input, decision);
   const { styles, regions } = readVtt(style);
   check(styles.length, 'missing caption style');
@@ -279,11 +281,11 @@ export function compileStyledSpeech(input, decision, style, profile) {
     regions.push('id:main\nwidth:70%\nlines:2\nregionanchor:50%,100%\nviewportanchor:45%,76%');
   if (decision.picks?.some((p) => p.y <= 30) && !regions.some((r) => /^id:top$/m.test(r)))
     regions.push('id:top\nwidth:70%\nlines:2\nregionanchor:50%,100%\nviewportanchor:45%,22%');
-  const css = styles.map((s) => s.replace(/::cue\(#zg-hero-example\)\s*\{[^}]*\}\n?/g, '').trim());
+  const css = pack?[packCSS(pack)]:styles.map((s) => s.replace(/::cue\(#zg-hero-example\)\s*\{[^}]*\}\n?/g, '').trim());
   const choices = new Map((decision.picks ?? []).map((p) => [p.id, p]));
   const compared = new Set([...choices.values()].map((p) => p.compareWith));
   const requested = decision.sounds == null ? null : new Map(decision.sounds);
-  if (requested) for (const type of requested.values()) check(['pop', 'whoosh'].includes(type), 'unknown sound type');
+  if (requested && !pack) for (const type of requested.values()) check(['pop', 'whoosh'].includes(type), 'unknown sound type');
   const groups = new Map(),
     sounds = [],
     captions = [],
@@ -296,8 +298,9 @@ export function compileStyledSpeech(input, decision, style, profile) {
     const key = focusTerm(text, decision.focus?.[id]) || focusTerm(text, choice?.focus);
     const danger = /注意|千万|切记|危险|不要|不能|故障/.test(text);
     const top = choice?.y <= 30 && regions.some((r) => /^id:top$/m.test(r));
+    if (pick && pack && packs[pack.motion][3].includes(choice.motion)) pick.motion=choice.motion;
     if (pick) groups.set(id, pick);
-    const line = pick ? cueEscape(text) : highlight(text, key, profile, danger);
+    const line = pick ? cueEscape(text) : highlight(text, key, pack?zhu:profile, danger);
     captions.push([start, end, line, top ? 'region:top' : 'region:main']);
     const active = !!pick || !!key;
     if (!pick) {
@@ -312,12 +315,34 @@ export function compileStyledSpeech(input, decision, style, profile) {
       const size = Math.floor((65 / width) * 100) / 100;
       const params = [];
       if (width > 12) params.push('--size: ' + size + 'cqmin;');
-      if (active && end - start >= 0.5) {
+      if (!pack && active && end - start >= 0.5) {
         const motion = profile === ma ? (danger ? 'bs-hero' : 'bs-pop') : 'ref-slide';
         const enter = profile === ma ? (danger ? 0.24 : 0.18) : 0.22;
         params.push('--in: ' + motion + '; --in-time: ' + enter + 's;');
       }
       if (params.length) rules.push('::cue(#c' + (i + 1) + ') { ' + params.join(' ') + ' }');
+    }
+    if (pack) {
+      if (!active || guarded || /听声音|异响|听一下|听听/.test(text)) continue;
+      const gap = { low: 10, normal: 5, high: 3 }[pack.density];
+      const index = requested?.get(id);
+      if (requested && !Number.isInteger(index)) continue;
+      const selected = input.pool?.[index] ?? (!requested ? input.pool?.[sounds.length % input.pool.length] : null);
+      const offset = sec(0.06 + wordOffset(row, pick));
+      if (start + offset - lastSound < gap) continue;
+      if (
+        selected &&
+        start + offset + selected.duration <= end &&
+        (selected.key !== sounds.at(-1)?.[1] || input.pool.length === 1)
+      ) {
+        sounds.push([i, selected.key, 0.14, offset]);
+      } else if (!input.pool?.length) {
+        const fallback = effects[profile]?.pop;
+        if (!fallback || !input.sounds.includes(fallback[0]) || start + offset + fallback[3][1] > end) continue;
+        sounds.push([i, fallback[0], 0.22, offset, fallback[3]]);
+      } else continue;
+      lastSound = start + offset;
+      continue;
     }
     const type = requested
       ? requested.get(id)
@@ -355,6 +380,6 @@ export function compileStyledSpeech(input, decision, style, profile) {
       checks.length <= 6
         ? checks
         : Array.from({ length: 6 }, (_, i) => checks[Math.round((i * (checks.length - 1)) / 5)]),
-    recipe: { keep, captions, profile, picks, styles: css, regions, ...(zoom.length ? { zoom } : {}) },
+    recipe: { keep, captions, profile:pack?"speech":profile, picks,...(pack?{pack}:{}), styles: css, regions, ...(zoom.length ? { zoom } : {}) },
   };
 }

@@ -566,3 +566,19 @@ test('desktop dispatch uses semantic decisions before any tool loop, including a
   assert.equal(record.stage, '口播意图识别');
   assert.equal(record.answer.usage.input, 120);
 });
+
+test('generic workflow accepts independent style choices from intent without changing target', async () => {
+  const r = route('skill “local-cutflow-koubo” 工业科技风，配声用亲和讲解风，剪辑时间线07');
+  assert.equal(r.profile, 'cutflow-koubo');
+  assert.equal(
+    await recognizeSpeechIntent(r, async () => ({
+      intent: 'edit',
+      targets: [7],
+      pack: { preset: 'tech', sound: 'warm' },
+    })),
+    'edit'
+  );
+  assert.equal(r.pack.visual, 'tech');
+  assert.equal(r.pack.sound, 'warm');
+  assert.deepEqual(resolveSpeechTargets(list, r), ['b']);
+});

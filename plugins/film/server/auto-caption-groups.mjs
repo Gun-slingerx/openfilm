@@ -5,6 +5,7 @@ import { groupRoles, readGroups, writeGroups } from '../lib/caption-groups.mjs';
 import { kindOf } from '../lib/film-doc.mjs';
 import { transcript } from './media-analysis.mjs';
 
+import { groupLook, resolvePack, packs } from 'openfilm/kernel/speech-packs';
 const customer = 'zhugo-nongji-koubo';
 const ma = 'mago-nongji-koubo';
 const zhao = 'zhaojie-nongji-koubo';
@@ -172,9 +173,10 @@ export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
   check(
     options &&
       ['speech', customer, ma, zhao].includes(options.profile) &&
-      Object.keys(options).every((k) => ['profile', 'picks', 'skip', 'picksOnly'].includes(k)),
+      Object.keys(options).every((k) => ['profile', 'picks', 'skip', 'picksOnly','pack'].includes(k)),
     'expected speech profile or selected skill'
   );
+  const pack=resolvePack(options.pack);
   const { picks = [], skip = [], profile, picksOnly = false } = options;
   check(typeof picksOnly === 'boolean', 'picksOnly must be boolean');
   const valid = (n) => Number.isInteger(n) && !!vtt.cues[n];
@@ -190,7 +192,8 @@ export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
     const { cueIndex, preset, parts, side } = pick;
     check(
       Object.keys(pick).every((k) =>
-        ['cueIndex', 'preset', 'parts', 'side', 'y', 'focus', 'compareWith'].includes(k)
+        ['cueIndex', 'preset', 'parts', 'side', 'y', 'focus', 'compareWith'].includes(k) ||
+          (k==='motion' && pack && packs[pack.motion][3].includes(pick.motion))
       ) &&
         [undefined, 'left', 'right', 'center'].includes(side) &&
         (pick.y === undefined || (Number.isFinite(pick.y) && pick.y >= 8 && pick.y <= 92)),
@@ -285,6 +288,7 @@ export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
     const { at, timed } = entrances(c, parts, lookup);
     const zh = profile === customer;
     const align = side ?? (zh ? (specs.length % 2 ? 'right' : 'left') : 'center');
+    const emphasis=choice.emphasis ?? (['number_emphasis','model_number'].includes(preset) ? roles.indexOf('number') : 1);
     const elements = parts.map((text, j) => ({
       role: roles[j],
       text,
@@ -295,6 +299,8 @@ export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
         ? style(roles[j])
         : {}),
       ...speakerStyle(profile, j === (choice.emphasis ?? (['number_emphasis','model_number'].includes(preset) ? roles.indexOf('number') : 1)),preset),
+      ...(pack ? groupLook(pack,j===emphasis,i):{}),
+      ...(pack && j===emphasis && choice.motion ? {motion:choice.motion}:{}),
       ...(!timed ? { motion: 'none' } : {}),
     }));
     specs.push({
@@ -305,7 +311,7 @@ export function autoGroups(vtt, options, lookup, { syncRecall = false } = {}) {
       align,
       x: align === 'left' ? 12 : align === 'right' ? 88 : 50,
       y: choice.y ?? (profile === zhao ? 70 : 68),
-      ...(!timed ? { motion: 'up', duration: 0.18 } : {}),
+      ...(!timed ? { motion: pack?(choice.motion ?? groupLook(pack,true,i).motion):'up', duration: 0.18 } : {}),
       ...(zh ? { exit: 0.09 } : {}),
     });
     topics.add(topic(text));
