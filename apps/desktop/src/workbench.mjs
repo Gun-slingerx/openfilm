@@ -69,7 +69,22 @@ async function upload(file, hash, call, signal) {
     await fd.close();
   }
 }
-export function createWorkbench({ dir, storage, confirm, openOrder, prepareProject, Session, render, env = process.env }) {
+// Only expose display labels and IDs. Credentials stay in the agent runtime.
+export function packagingChoices(agents) {
+  return agents.flatMap(({ id, status, name, catalog, byok }) => {
+    if (status !== 'ready' || !['codex', 'claude', 'deepseek', 'byok', 'openfilm'].includes(id)) return [];
+    const label = id === 'byok' ? '自有密钥' : name;
+    const choices = id === 'byok' || id === 'openfilm' ? [] : [{ id, agent: id, label: label + ' · 默认模型' }];
+    for (const model of catalog?.models?.length ? catalog.models : byok?.models ?? []) {
+      if (model.shown !== false && model.id) choices.push({
+        id: id + ':' + model.id, agent: id, model: model.id, label: label + ' · ' + model.name,
+      });
+    }
+    return choices;
+  });
+}
+
+export function createWorkbench({ dir, storage, agents = () => [{id:'codex', status:'ready', name:'Codex'}], agentOptions, confirm, openOrder, prepareProject, Session, render, env = process.env }) {
   const file = join(dir, 'workbench-key.bin');
   let catalog = [], catalogAt = 0;
   let session,
@@ -79,10 +94,13 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     controller,
     last = 0,
     chain = Promise.resolve();
-  const save = (autoPackage = session.autoPackage === true) => {
-    writeFileSync(file + '.tmp', storage.encryptString(JSON.stringify({ ...session, enabled, autoPackage })), { mode: 0o600 });
+  const choices = () => packagingChoices(agents());
+  const selected = () => session?.packageAI ?? 'codex';
+  const save = (autoPackage = session.autoPackage === true, packageAI = selected()) => {
+    writeFileSync(file + '.tmp', storage.encryptString(JSON.stringify({ ...session, enabled, autoPackage, packageAI })), { mode: 0o600 });
     renameSync(file + '.tmp', file);
     session.autoPackage = autoPackage;
+    session.packageAI = packageAI;
   };
   const stop = () => {
     enabled = false;
@@ -109,7 +127,7 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     chain = request.catch(() => {});
     return request;
   };
-  async function work({ job, notes, companyName }, signal, autoPackage) {
+  async function work({ job, notes, companyName }, signal, target) {
     if (!/^[a-f0-9]{32}$/.test(job.project)) throw Error('project');
     const root = join(dir, 'Delivery', job.project);
     const call = (action, payload = {}) => api(action, { id: job.id, attempt: job.attempt, ...payload });
@@ -133,8 +151,8 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
         if (job.style.skill) {
           failure = 'SERVER_UPDATE · 请先升级工作台，已阻止未校验的包装任务';
           if (job.packageProtocol !== 1) throw Error('protocol');
-          failure = 'AI_DISABLED · 本机未启用自动包装，请在设置 → 智能体中开启 AI 自动包装';
-          if (!autoPackage) throw Error('disabled');
+          failure = 'AI_DISABLED · 本机未启用自动包装，请在设置 → 自动化中开启并配置 AI 自动包装';
+          if (!target) throw Error('disabled');
           await bindDeliverySkill(root, job.style.skill, env);
         }
         await call('beat', { stage: 'downloading' });
@@ -180,10 +198,12 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
         });
         await assemble(root, clips, job.style, signal, env);
         if (skill) {
-          failure = 'AI_FAILED · 自动包装未完成，请检查 Codex 登录、额度与 Skill';
+          failure = 'AI_FAILED · 自动包装未完成，请检查所选智能体登录、额度与 Skill';
           await call('beat', { stage: 'packaging' });
           const before = await fingerprint(root);
-          await packageOrder(root, skill, env, signal, dir, Session);
+          if (!choices().some(c => c.id === target.id)) throw Error('agent-unavailable');
+          const options = await agentOptions?.(target.agent);
+          await packageOrder(root, skill, env, signal, dir, Session, target, options);
           signal.throwIfAborted();
           const after = await fingerprint(root);
           await call('beat', { stage: 'rendering', before, after, digest: skill.digest });
@@ -284,12 +304,13 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
         catalogAt = Date.now();
       }
       // Keep the permission snapshot for the order accepted by this poll.
-      const autoPackage = session.autoPackage === true;
+      const target = session.autoPackage && choices().find(c => c.id === selected());
+      const autoPackage = Boolean(target);
       const res = await api('poll', { skills: catalog, autoPackage });
       if (!enabled) return;
       if (res.job) {
         status = '处理中 · ' + res.companyName + ' · ' + res.job.project.slice(0, 8);
-        await work(res, controller.signal, autoPackage);
+        await work(res, controller.signal, target);
       }
       status = '在线 · 等待任务';
     } catch (e) {
@@ -320,8 +341,14 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     }
   }
   return async (command) => {
+    if (typeof command === 'string' && command.startsWith('package-ai:')) {
+      const id = command.slice('package-ai:'.length);
+      if (!session?.account || !choices().some(c => c.id === id)) throw Error('包装模型不可用');
+      save(session.autoPackage === true, id);
+    }
     if (command === 'package-on' || command === 'package-off') {
       if (!session?.account) throw Error('请先链接工作台');
+      if (command === 'package-on' && !choices().some(c => c.id === selected())) throw Error('包装模型不可用');
       save(command === 'package-on');
     }
     if (command === 'off') {
@@ -365,6 +392,8 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
       enabled,
       status,
       autoPackage: session?.autoPackage === true,
+      packageAI: selected(),
+      ...(command === 'automation' ? { choices: choices() } : {}),
       linked: existsSync(file),
       account: session?.account,
       code: enabled ? session?.code : undefined,

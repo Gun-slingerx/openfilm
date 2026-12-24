@@ -6,7 +6,7 @@
  * foot of the nav, links to OpenFilm's code and website.
  */
 import React from 'react';
-import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
+import { Settings2, Sun, Moon, Monitor, Boxes, Workflow, Bot, SquareTerminal, Loader2, ChevronLeft } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
@@ -28,14 +28,14 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
  * A page of Settings: OpenFilm's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer';
+export type SettingsSection = 'general' | 'agents' | 'models' | 'automation' | 'developer';
 type OwnSection = SettingsSection;
 
 /* the nav, in groups: OpenFilm's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
    has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
+  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models', ...(workbenchBridge() ? ['automation' as const] : [])] },
   { group: 'help', sections: ['developer'] },
 ];
 
@@ -50,6 +50,7 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   general: <Settings2 size={18} strokeWidth={1.75} />,
   agents: <Bot size={18} strokeWidth={1.75} />,
   models: <Boxes size={18} strokeWidth={1.75} />,
+  automation: <Workflow size={18} strokeWidth={1.75} />,
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
 };
 
@@ -59,6 +60,7 @@ const SECTION_WORDS: Record<OwnSection, string | string[]> = {
   general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
   agents: 'settings.agents',
   models: ['settings.models', 'settings.providers'],
+  automation: [],
   developer: ['settings.developer', 'settings.report'],
 };
 
@@ -86,7 +88,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
 
   /* the sections a search finds: by their names and by every phrase on them */
   const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
-    id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
+    id, [id === 'automation' ? '自动化 工作台 剪辑交付 设备授权 链接管理后台 AI 自动包装 包装模型 智能体' : '', t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
   ])) as Record<SettingsSection, string>, [t, language]);
   const needle = query.trim().toLowerCase();
   const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
@@ -135,6 +137,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
         {showing === 'agents' && <AgentsSection />}
         {showing === 'models' && <ModelsSection />}
+        {showing === 'automation' && <WorkbenchSettings />}
         {showing === 'developer' && <DeveloperSection />}
       </LargeDialogPage>
     </LargeDialog>
@@ -359,37 +362,65 @@ function AppAboutGroup() {
   );
 }
 
-/**
- * Diagnostics (DiagnosticsGroup), for when something does not work; in the app, what its chat shows of each turn:
- * what it changed in the files, and its full log (lib/host.ts `developer`). A plugin's own (the film's playback
- * stats) are on its page.
- */
-type LinkInfo = { enabled: boolean; status: string; code?: string; account?: string; linked?: boolean };
+type LinkInfo = {
+  enabled: boolean; status: string; code?: string; account?: string; linked?: boolean;
+  autoPackage: boolean; packageAI: string; choices: Array<{ id: string; label: string }>;
+};
+function workbenchBridge() {
+  return (globalThis as unknown as {openfilmNative?: {workbench?: (command: string) => Promise<LinkInfo>}}).openfilmNative?.workbench;
+}
+
 function WorkbenchSettings() {
-  const bridge = (window as unknown as {openfilmNative?: {workbench?: (command: string) => Promise<LinkInfo>}}).openfilmNative?.workbench;
+  const bridge = workbenchBridge();
   const [info,setInfo] = React.useState<LinkInfo>();
   const [error,setError] = React.useState('');
-  const update = React.useCallback(async (command: string) => {
-    if (!bridge) return;
+  const [saving,setSaving] = React.useState(false);
+  const pending = React.useRef(false);
+  const update = React.useCallback(async (command = 'automation') => {
+    if (!bridge || pending.current) return;
+    const write = command !== 'automation';
+    if (write) { pending.current = true; setSaving(true); }
     try {
-      setInfo(await bridge(command));
-      if(command !== 'status') setError('');
-    } catch { setError('连接失败，请检查系统密钥存储、FFmpeg 和开发版环境。'); }
+      if (write) await bridge(command);
+      const next = await bridge('automation');
+      if (write || !pending.current) setInfo(next);
+      if (write) setError('');
+    } catch {
+      setError(write ? '操作失败，请检查工作台链接及所选智能体。' : '无法读取工作台设置。');
+    } finally {
+      if (write) { pending.current = false; setSaving(false); }
+    }
   }, [bridge]);
   React.useEffect(() => {
-    if (!bridge) return;
-    void update('status');
-    const timer = setInterval(() => void update('status'), 2000);
+    void studioHost?.agents?.list();
+    void update();
+    const timer = setInterval(() => void update(), 2000);
     return () => clearInterval(timer);
-  }, [bridge,update]);
-  if (!bridge) return null;
-  return <SettingsGroup title="CutFlow · 剪辑交付" footnote={error || '仅连接 client.heisedelu.cn。按工作台账号的公司权限接单，暂停后停止接单，已下载的本地素材请自行清理。'}>
+  }, [update]);
+  const available = info?.choices.some(c => c.id === info.packageAI);
+  const locked = saving || !info?.account;
+  return <SettingsPage>
+    {error && <p role="alert">{error}</p>}
+    <SettingsGroup title="CutFlow · 剪辑交付" footnote="按工作台账号的公司权限接单。暂停后停止接单，已下载的本地素材会保留。">
     <SettingsItem title="链接管理后台" description={[info?.account,info?.status].filter(Boolean).join(' · ')}
-      control={<SettingsSwitch checked={!!info?.enabled} label="链接管理后台" onChange={on=>void update(on?'on':'off')} />} />
+      control={<SettingsSwitch disabled={saving || !info} checked={!!info?.enabled} label="链接管理后台" onChange={on=>void update(on?'on':'off')} />} />
     {info?.code && <SettingsItem title={info.code} description="5 分钟有效。在工作台「剪辑交付 → CutFlow 设备」添加，核对工作台账号后在本机确认。" control={<button onClick={()=>void navigator.clipboard.writeText(info.code || '')}>复制配对码</button>} />}
     {info?.code && <SettingsItem title="client.heisedelu.cn" description="登录本人工作台账号，可处理已授权的多家公司订单。" control={<button onClick={()=>void update('browser')}>打开管理后台</button>} />}
     {info?.linked && <SettingsItem title="设备授权" description="解绑后需重新配对。" control={<button onClick={()=>void update('unlink')}>解除链接</button>} />}
-  </SettingsGroup>;
+    </SettingsGroup>
+    <SettingsGroup title="AI 自动包装" footnote="仅影响后续工作台订单，可能消耗所选 AI 的额度。可在「智能体」中连接更多模型。">
+      <SettingsItem title="启用自动包装" description="开启后自动处理绑定技能的新订单。关闭后仅接基础剪辑。"
+        control={<SettingsSwitch label="AI 自动包装" checked={!!info?.autoPackage}
+          disabled={locked || (!available && !info?.autoPackage)} onChange={on => void update(on ? 'package-on' : 'package-off')} />} />
+      <SettingsItem title="包装模型" description={!info?.account ? '请先链接工作台。' : !available ? '所选 AI 不可用，已暂停接收包装订单。' : '独立于对话框中的模型选择。'}
+        control={<select aria-label="包装模型" disabled={locked || !info?.choices.length} value={info?.packageAI ?? ''}
+          className="max-w-[250px] truncate rounded-md bg-[var(--surface)] px-2 py-1.5 text-sm disabled:opacity-50"
+          onChange={event => void update('package-ai:' + event.target.value)}>
+          {!available && <option disabled value={info?.packageAI ?? ''}>{info?.packageAI === 'codex' ? 'Codex · 未连接' : '请选择可用模型'}</option>}
+          {info?.choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>} />
+    </SettingsGroup>
+  </SettingsPage>;
 }
 
 function DeveloperSection() {
@@ -408,7 +439,6 @@ function DeveloperSection() {
   return (
     <SettingsPage note={t('settings.developer.intro')}>
       <DiagnosticsGroup />
-      <WorkbenchSettings />
       {developer ? (
         <SettingsGroup title={t('settings.developer.group')} footnote={t('settings.developer.where')}>
           {/* drawn once the app has said whether each is on: drawn off first, a switch slid on each time the page opened */}

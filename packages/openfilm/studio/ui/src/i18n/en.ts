@@ -1920,6 +1920,7 @@ export const en = {
       site: 'Website',
     },
     sections: {
+      automation: 'Automation',
       agents: 'Agents',
       models: 'Services',
       developer: 'Developer',

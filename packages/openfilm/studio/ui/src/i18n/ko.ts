@@ -1887,6 +1887,7 @@ export const ko: Words = {
       site: '웹사이트',
     },
     sections: {
+      automation: '자동화',
       agents: '에이전트',
       models: '서비스',
       developer: '개발자',

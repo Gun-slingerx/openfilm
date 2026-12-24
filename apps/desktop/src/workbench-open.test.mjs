@@ -64,15 +64,19 @@ test('packaging is opt-in per pairing and survives restart without prompts', asy
     if (body.action === 'poll') sent.push(body.autoPackage);
     return Response.json({ ok: true, data: {} });
   });
+  const agents = [{ id:'codex', name:'Codex', status:'ready' }, {
+    id:'byok', name:'own', status:'ready', byok:{models:[{id:'flash',name:'Flash',baseUrl:'private'}]},
+  }, { id:'claude', status:'off' }];
   const start = () => createWorkbench({
+    agents: () => agents,
     dir, storage: { decryptString: data => data.toString(), encryptString: text => Buffer.from(text) },
     env: { OPENFILM_SHARED_HOME: dir, OPENFILM_SKILLS: join(import.meta.dirname, '../../../skills') },
     confirm: async message => { prompts.push(message); return true; },
   });
-  const check = async (app, expected) => {
-    assert.equal((await app('status')).autoPackage, expected);
+  const check = async (app, expected, configured = expected) => {
+    assert.equal((await app('status')).autoPackage, configured);
     poll();
-    for (let i = 0; i < 100 && (await app('status')).busy; i++)
+    for (let i = 0; i < 100 && (!sent.length || (await app('status')).busy); i++)
       await new Promise(resolve => setTimeout(resolve, 5));
     assert.deepEqual(sent.splice(0), [expected]);
     assert.deepEqual(prompts, []);
@@ -83,6 +87,19 @@ test('packaging is opt-in per pairing and survives restart without prompts', asy
   await check(first, true);
   const second = start();
   await check(second, true);
+  const info = await second('automation');
+  assert.equal(info.packageAI, 'codex');
+  assert.deepEqual(info.choices.map(c => c.id), ['codex','byok:flash']);
+  assert.ok(!JSON.stringify(info).includes('private'));
+  await assert.rejects(second('package-ai:claude'));
+  await second('package-ai:byok:flash');
+  const third = start();
+  assert.equal((await third('status')).packageAI, 'byok:flash');
+  await check(third, true);
+  agents.pop();
+  agents.pop();
+  await check(third, false, true);
+  assert.equal((await third('status')).packageAI, 'byok:flash');
   await second('package-off');
   await check(start(), false);
   await second('unlink');

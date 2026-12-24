@@ -1893,6 +1893,7 @@ export const ja: Words = {
       site: 'ウェブサイト',
     },
     sections: {
+      automation: '自動化',
       agents: 'エージェント',
       models: 'サービス',
       developer: '開発者',

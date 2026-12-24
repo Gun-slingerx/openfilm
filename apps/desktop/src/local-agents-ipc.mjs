@@ -680,6 +680,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, studioApi = null, binD
       agent, cwd: probeFolder(), binDir, fallbackDir, env: await agentEnv(agent), harness: await harnessFor(agent), forget: true,
       onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
     }),
+    packageOptions: async (agent) => ({
+      binDir, fallbackDir, env: await agentEnv(agent), harness: await harnessFor(agent),
+    }),
     isBusy: () => activePrompts > 0,
     working,
     /** the agent the chat last started a conversation with, or null */

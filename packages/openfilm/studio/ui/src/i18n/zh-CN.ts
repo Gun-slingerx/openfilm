@@ -1919,6 +1919,7 @@ export const zhCN: Words = {
       site: '官网',
     },
     sections: {
+      automation: '自动化',
       agents: '智能体',
       models: '服务',
       developer: '开发者',

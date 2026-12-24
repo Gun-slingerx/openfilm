@@ -1030,6 +1030,8 @@ async function start() {
     toldChats(project.id);
   }
   const workbench = createWorkbench({
+    agents: () => roster?.list() ?? [],
+    agentOptions: (agent) => localAgents.packageOptions(agent),
     dir: DATA, storage: safeStorage, env,
     confirm: async (message, detail) => (await dialog.showMessageBox(win, {
       type: 'question', message, detail, buttons: ['取消', '确认'], defaultId: 0, cancelId: 0,

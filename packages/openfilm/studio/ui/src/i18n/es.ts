@@ -1893,6 +1893,7 @@ export const es: Words = {
       site: 'Sitio web',
     },
     sections: {
+      automation: 'Automatización',
       agents: 'Agentes',
       models: 'Servicios',
       developer: 'Desarrollador',

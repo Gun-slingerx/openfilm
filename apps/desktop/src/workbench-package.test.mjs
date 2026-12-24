@@ -52,7 +52,7 @@ for(const mode of ['success','unchanged','declined','old-server']){
     t.after(()=>rm(dir,{recursive:true,force:true}));
     const {privateKey}=generateKeyPairSync('ed25519');
     await writeFile(join(dir,'workbench-key.bin'),JSON.stringify({
-      enabled:true,autoPackage:mode!=='declined',account:'test',secret:privateKey.export({type:'pkcs8',format:'pem'})
+      enabled:true,autoPackage:mode!=='declined',packageAI:'deepseek:flash',account:'test',secret:privateKey.export({type:'pkcs8',format:'pem'})
     }));
     const env={...process.env,OPENFILM_SKILLS:dir+'/Skills',OPENFILM_SHARED_HOME:dir};
     await mkdir(dir+'/Skills/voice',{recursive:true});
@@ -83,7 +83,16 @@ for(const mode of ['success','unchanged','declined','old-server']){
     });
     class Session{
       constructor(opts){this.opts=opts}
-      async start(){events.push('model')}
+      async start(){
+        assert.equal(this.opts.agent,'deepseek');
+        assert.equal(this.opts.env.DEEPSEEK_API_KEY,'test-only');
+        return {configOptions:[{id:'model',category:'model',currentValue:'old'}]};
+      }
+      async setConfigOption(id, value){
+        assert.deepEqual([id,value],['model','flash']);
+        events.push('model');
+        return {configOptions:[{id,currentValue:value}]};
+      }
       async prompt(){
         const file=join(this.opts.cwd,'film.html');
         const {doc}=readFilmFile(await readFile(file,'utf8'));
@@ -96,7 +105,10 @@ for(const mode of ['success','unchanged','declined','old-server']){
       }
       close(){}
     }
-    createWorkbench({dir,env,Session,storage:{decryptString:b=>b.toString()},confirm:async()=>assert.fail('Unexpected prompt'),
+    createWorkbench({dir,env,Session,
+      agents:()=>[{id:'deepseek',status:'ready',name:'DeepSeek',catalog:{models:[{id:'flash',name:'Flash'}]}}],
+      agentOptions:async agent=>{assert.equal(agent,'deepseek');return {env:{DEEPSEEK_API_KEY:'test-only'}}},
+      storage:{decryptString:b=>b.toString()},confirm:async()=>assert.fail('Unexpected prompt'),
       render:async(root,approved,signal,send)=>{
         events.push('render');
         const out=join(dir,'sample.mp4');

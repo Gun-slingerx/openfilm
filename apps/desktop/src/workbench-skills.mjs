@@ -53,7 +53,7 @@ export async function deliverySelection(dataDir, project, usable) {
 }
 
 // Run only a matching local Skill in the standalone order folder, before timeline import.
-export async function packageOrder(root, binding, env, signal, dataDir, Session) {
+export async function packageOrder(root, binding, env, signal, dataDir, Session, target = { agent: 'codex' }, options = {}) {
   signal.throwIfAborted();
   const mine = env.OPENFILM_SKILLS || (env.OPENFILM_LIBRARY ? join(dirname(env.OPENFILM_LIBRARY), 'Skills') : undefined);
   const home = env.OPENFILM_SHARED_HOME || env.OPENFILM_HOME;
@@ -70,7 +70,7 @@ export async function packageOrder(root, binding, env, signal, dataDir, Session)
   const stop = AbortSignal.any([signal, AbortSignal.timeout(30 * 60 * 1000)]);
   stop.throwIfAborted();
   let reply = '';
-  const session = new Agent({ agent: 'codex', cwd: root, env, forget: true,
+  const session = new Agent({ ...options, agent: target.agent, cwd: root, env: { ...env, ...options.env }, forget: true,
     skills: { dataDir, mine, allowed: [skill.name], mcpAllowed: [] },
     onUpdate: u => {
       if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text')
@@ -80,7 +80,16 @@ export async function packageOrder(root, binding, env, signal, dataDir, Session)
   const abort = () => { void session.cancel().catch(() => {}); session.close(); };
   stop.addEventListener('abort', abort, { once: true });
   try {
-    await session.start();
+    const info = await session.start();
+    if (target.model) {
+      const option = info?.configOptions?.find(o => o.category === 'model' || o.id === 'model');
+      if (!option) throw Error('model-unavailable');
+      if (option.currentValue !== target.model) {
+        const changed = await session.setConfigOption(option.id, target.model);
+        const actual = changed?.configOptions?.find(o => o.id === option.id)?.currentValue;
+        if (actual != null && actual !== target.model) throw Error('model-unavailable');
+      }
+    }
     stop.throwIfAborted();
     const result = await session.prompt([{ type: 'text', text: [
       '按指定 Skill 完成本订单的剪辑包装。直接编辑当前目录 film.html，保留原始素材，输出可编辑时间线。',
