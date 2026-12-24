@@ -1,3 +1,4 @@
+import { projectListChanged } from '@/lib/sidebar-projects';
 import { validatedReadCache } from './lib/validated-read-cache';
 /**
  * Studio's API, as the editor calls it (studio/server/server.mjs). Same origin, so the launch key travels as the
@@ -143,7 +144,7 @@ export const api = {
   /** where new projects and personal assets go, and the free space on the projects disk */
   locations: () => call<StudioLocations>('locations'),
   /** the room every project takes and what of it is cache that can be cleared (studio/server/storage.mjs); cleared, the bytes that came back */
-  storage: () => call<StorageUsage>('storage'),
+  storage: (fresh = false) => call<StorageUsage>(fresh ? 'storage?fresh=1' : 'storage'),
   previewStorage: (expiredOnly: boolean) => call<{freed:number}>('storage/preview', {method:'POST', json:{expiredOnly}}),
   storagePolicy: (enabled: boolean) => call<StorageUsage>('storage/policy', {method:'POST', json:{enabled}}),
   clearStorage: (expiredOnly = false) => call<StorageUsage & { freed: number }>('storage/clear', { method: 'POST', json: {expiredOnly} }),
@@ -166,18 +167,18 @@ export const api = {
       cancelled; throws (501) where this system has none */
   pickFolder: (title: string, at?: string) => call<{ path: string | null }>('pick-folder', { method: 'POST', json: { title, ...(at ? { at } : {}) } }).then((r) => r.path),
   /** a new project: named, and made with what the plugins on add (studio/parts `project.create`, Studio's `created` hooks read it) */
-  newProject: (name?: string) => call<{ project: Project }>('projects', { method: 'POST', json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name } }).then((r) => r.project),
-  duplicateProject: (id: string, name: string) => call<{ project: Project }>(`${p(id)}/duplicate`, { method: 'POST', json: { name } }).then((r) => r.project),
+  newProject: (name?: string) => call<{ project: Project }>('projects', { method: 'POST', json: { ...Object.assign({}, ...partsAll('project.create').map((made) => made())), name } }).then((r) => r.project).then(projectListChanged),
+  duplicateProject: (id: string, name: string) => call<{ project: Project }>(`${p(id)}/duplicate`, { method: 'POST', json: { name } }).then((r) => r.project).then(projectListChanged),
   /** open a folder (its full path) as a project: made one when it is not yet */
-  openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project),
+  openFolder: (path: string) => call<{ project: Project }>('projects', { method: 'POST', json: { path } }).then((r) => r.project).then(projectListChanged),
   rename: (id: string, name: string) => call<{ project: Project }>(p(id), { method: 'PATCH', json: { name } }).then((r) => {
     studioHost?.projectChanged?.(r.project);
-    return r.project;
+    return projectListChanged(r.project);
   }),
-  deleteProject: (id: string) => call<object>(p(id), { method: 'DELETE' }),
-  unlistProject: (id: string) => call<object>(`${p(id)}/listing`, { method: 'DELETE' }),
+  deleteProject: (id: string) => call<object>(p(id), { method: 'DELETE' }).then(projectListChanged),
+  unlistProject: (id: string) => call<object>(`${p(id)}/listing`, { method: 'DELETE' }).then(projectListChanged),
   /** off the desktop sidebar's list only: the projects list keeps it, and opening it puts it back there */
-  offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
+  offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }).then(projectListChanged),
   /** the project as Studio reads it, with what its plugins add (the film library: its film) */
   read: async (id: string, signal?: AbortSignal) => {
     const read = await checkedRead<ProjectRead>(p(id), signal);
@@ -185,7 +186,7 @@ export const api = {
     return read;
   },
   /** the person opened it here: the one `openfilm open` alone comes back to */
-  opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
+  opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }).then(projectListChanged),
   files: (id: string, signal?: AbortSignal) => checkedRead<Listing>(`${p(id)}/files`, signal),
   /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
   filesWithFolder: (id: string) => call<Listing & { folder: string }>(`${p(id)}/files?folder=1`),

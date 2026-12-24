@@ -25,6 +25,7 @@ import { useCollapsedSidebarSections, useOpenProjects } from '@/lib/sidebar-stat
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { COMMUNITY_ICON as Community } from './feature-kinds';
+import { useProjectListRevision, visibleInSidebar } from '@/lib/sidebar-projects';
 import { useHostTabs } from './ProjectCard';
 import { UpdateNotice } from './UpdateNotice';
 import styles from './DesktopNavigation.module.css';
@@ -53,20 +54,6 @@ const keptProjects = (): Project[] => {
     return Array.isArray(kept) ? kept.filter((p): p is Project => typeof p?.id === 'string' && typeof p?.name === 'string') : [];
   } catch { return []; }
 };
-
-/**
- * How many times this page was shown again (another tab's page was in front meanwhile): what the sidebar read then
- * (the projects, other projects' conversations) is read again as it comes back, before it is in front.
- */
-function useShownAgain(): number {
-  const [times, setTimes] = React.useState(0);
-  React.useEffect(() => {
-    const shown = () => { if (document.visibilityState === 'visible') setTimes(n => n + 1); };
-    document.addEventListener('visibilitychange', shown);
-    return () => document.removeEventListener('visibilitychange', shown);
-  }, []);
-  return times;
-}
 
 /** The folding triangle, solid, pointing right (folded) or down. */
 function Triangle({ open }: { open: boolean }) {
@@ -249,11 +236,11 @@ export function ProjectNavigator({ projectId: documentId, onDismiss, page, onPag
   const pinnedHeadingId = React.useId();
   const pinnedListId = React.useId();
   const projectListId = React.useId();
-  const shownAgain = useShownAgain();
+  const shownAgain = useProjectListRevision();
   /* the projects read again when the tabs change (one opened or closed elsewhere) and when this page is shown again:
      every page's list is the same, so going from one to another never changes it */
   const tabProjects = tabs.map(tab => tab.ownerProjectId ?? tab.projectId).join('\n');
-  const load = React.useCallback(() => api.projects().then(rows => rows.filter(project => !project.offSidebar && !project.missing)), []);
+  const load = React.useCallback(() => api.projects().then(rows => rows.filter(visibleInSidebar)), []);
   React.useEffect(() => {
     let live = true;
     void load().then(rows => { if (live) { setFailed(false); setProjects(rows); } }, () => { if (live) setFailed(true); });

@@ -5,6 +5,7 @@
  */
 import * as React from 'react';
 import { api, type Listing, type Project } from '@/api';
+import { useProjectListRevision, visibleInSidebar } from './sidebar-projects';
 import { batchMap } from './batch-map';
 import { mediaProbeTargets } from './media-probes';
 import { mediaFetch } from './media-queue';
@@ -27,15 +28,17 @@ export function projectMediaSources(projectId: string, folder: string, tick: num
 
 /** The person's projects but `except` (the one open) and those gone, the latest opened first; null until read (or with no `ask`). */
 export function useOtherProjects(except: string | null, ask = true): Project[] | null {
+  const revision = useProjectListRevision(ask);
   const [projects, setProjects] = React.useState<Project[] | null>(null);
   React.useEffect(() => {
     if (!ask) return;
     let live = true;
     void api.projects().then((list) => { if (live) setProjects(list); }, () => { if (live) setProjects([]); });
     return () => { live = false; };
-  }, [ask]);
+  }, [ask, revision]);
+  // The standalone resource library (no current project) still lists all projects.
   return React.useMemo(() => projects
-    ?.filter((p) => p.id !== except && !p.missing)
+    ?.filter((p) => p.id !== except && (except === null ? !p.missing : visibleInSidebar(p)))
     .sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0)) ?? null, [projects, except]);
 }
 

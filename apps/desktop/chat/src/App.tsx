@@ -1,5 +1,4 @@
 import { captionGroupPrompt } from '@/lib/caption-group-prompt';
-import { readEditMode, editEffort } from '@/lib/edit-mode';
 import { deepseekWorkflow } from '@/lib/deepseek-edit';
 import { HISTORY_PAGE_SIZE, historyStart, earlierHistoryStart } from '@/lib/history-window';
 /**
@@ -94,7 +93,7 @@ import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, 
 import { inChat } from './lib/chat-layer';
 import { latestDocumentRequest } from './lib/latest-document-request';
 import { escStopper } from './lib/esc-stop';
-import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
+import { chatTurns, restoreChatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
@@ -936,11 +935,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const picked = conversationPrefs(agentStore.prefs, own);
     const options = agentOptions({ ...agentStore, prefs: picked }, agent);
     const prefs = effectivePrefs(picked, agent, agentStore.roster, options);
-    const editMode = agent === 'deepseek' ? readEditMode() : undefined;
-    const thought = options?.find(o => o.category === 'thought_level');
-    const level = editMode && editEffort(editMode, thought?.options);
-    const runPrefs = level && thought ? { ...prefs, [thought.id]: level } : prefs;
-    const summary = agentModelSummary(options, runPrefs);
+    const summary = agentModelSummary(options, prefs);
     /* how hard it thinks, as the menu offers it */
     const effortOption = options?.find((o) => o.category === 'thought_level');
     const effort = effortOption && offeredOption(agent, agentStore.roster, effortOption) ? summary.effort : null;
@@ -978,7 +973,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     }));
     const projectTitle = editingLocation(started.document ?? project, sessions.find(item => item.id === sessionId)?.title || title);
     const meta: LocalAgentTurnMeta = {
-      editMode, turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
+      turnId: id, projectId: projectKey, projectTitle, sessionId, agent, prompt: instruction,
       turnNo, startedAt: Date.now(), turn: started, fixedTarget: started.fixedTarget,
       ...(agent === 'deepseek' && started.speech && !('forkOf' in started) ? { speech: started.speech } : {}),
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
@@ -1023,7 +1018,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       void comparison.finally(() => { if (fileComparisons.current.get(id) === comparison) fileComparisons.current.delete(id); });
     });
     keep();
-    return { turn, meta, prefs: runPrefs, ready, markSent: () => {
+    return { turn, meta, prefs, ready, markSent: () => {
       unsent = undefined;
       if (keeping) clearTimeout(keeping);
       keep();
@@ -1060,7 +1055,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           resume,
           agent,
           cwd: target.path,
-          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekWorkflow(meta.editMode ?? 'standard') : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} ${originalMediaRules}]\n\n${text}`,
+          text: `[Starting editing target for this turn: project ${target.id}, folder ${target.path}, timeline file ${target.path}/film.html. ${meta.fixedTarget ? 'This explicit batch step edits only the starting timeline regardless of Studio navigation.' : timelineTools} Save new media in the bound timeline’s assets/ folder. ${agent === 'deepseek' ? deepseekWorkflow : 'For multi-step timeline cutting and packaging, use openfilm edit-plan in the bound folder after transcription, then submit one --plan per timeline as described in the film skill. Inspect its focused sheet and flagged ranges only, unless broader review is requested or needed for a specific issue.'} ${originalMediaRules}]\n\n${text}`,
           images,
           turn,
           options: prefs,
@@ -1557,9 +1552,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
   React.useEffect(() => () => app.publishConversations(null), []);
   React.useEffect(() => {
-    const receive = (event: Event) => {
-      const { path, session } = (event as CustomEvent<{ path: string; session: ProjectSessionItem }>).detail;
-      if (path !== projectKey || !/^order-[a-f0-9]{32}$/.test(session.id)) return;
+    const receive = async (event: Event) => {
+      const { path, session: incoming } = (event as CustomEvent<{ path: string; session: ProjectSessionItem & {fromRecycle?:boolean} }>).detail;
+      const session = { ...incoming };
+      if (path !== projectKey || (!session.fromRecycle && !/^order-[a-f0-9]{32}$/.test(session.id))) return;
+      if (session.fromRecycle) {
+        try { await restoreChatTurns(projectKey,session.id); }
+        catch (err) { setFollowUpError(String(err)); return; }
+        delete session.fromRecycle;
+      }
       const list = loadSessions(projectKey);
       const old = list.find(s => s.id === session.id);
       const next = old ? list.map(s => s.id === session.id ? { ...s, title: session.title, archived: session.archived } : s) : [session, ...list];

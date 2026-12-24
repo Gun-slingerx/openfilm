@@ -32,10 +32,9 @@ test('a deleted file, picture or canvas goes to the system’s own trash, named 
   assert.match((await words('MacIntel', 'es.ts', 'es')).assets.deleteConfirm, /la Papelera/);
 });
 
-test('a desktop chat deleted goes to the system\'s own trash, and its words name it as that system does', async () => {
-  const body = async (platform: string, file: string, name: string) => (await dictionaryOn(platform, file, name)).desktopNavigation.deleteBody as string;
-  assert.match(await body('MacIntel', 'en.ts', 'en'), /the Trash/);
-  assert.match(await body('Win32', 'en.ts', 'en'), /the Recycle Bin/);
-  assert.match(await body('MacIntel', 'zh-CN.ts', 'zhCN'), /废纸篓/);
-  assert.match(await body('Win32', 'zh-CN.ts', 'zhCN'), /回收站/);
+test('desktop conversations stay in the application recycle bin for seven days on every platform', async () => {
+  for (const platform of ['MacIntel','Win32','Linux']) {
+    assert.match((await dictionaryOn(platform,'en.ts','en')).desktopNavigation.deleteBody, /recycle bin for 7 days/i);
+    assert.match((await dictionaryOn(platform,'zh-CN.ts','zhCN')).desktopNavigation.deleteBody, /回收站，保留 7 天/);
+  }
 });

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { speechCandidate, recognizeSpeechIntent, resolveSpeechTargets, limits } from './speech-route.mjs';
+import { speechCandidate, recognizeSpeechIntent, resolveSpeechTargets } from './speech-route.mjs';
 import { speechBudget } from './speech-budget.mjs';
 import { proofread } from './speech-proofread.mjs';
 import { batchSummary, flashClient, runBatch, selectCuts, speechInput } from './speech-batch.mjs';
 const model = '["deepseek-official","deepseek-flash"]';
 const meta = {
-  editMode: 'standard',
+  agent: 'deepseek',
   projectTitle: '项目 / 客户 / 时间线 07',
   turn: { localAgent: { model: 'DeepSeek · High' } },
 };
@@ -29,10 +29,12 @@ const make = async (t) => {
   return root;
 };
 test('single, explicit ranges, fixed and recoveries use the same profile, permissions and live model choice', () => {
+  assert.equal(route(request, { agent: 'codex', editMode: 'fast' }), undefined);
+  assert.deepEqual(route(request, { editMode: 'fast' }), route());
   assert.equal(route().profile, 'zhugo-nongji-koubo');
   assert.deepEqual(resolveSpeechTargets(list, route()), ['b']);
   for (const skill of ['mago', 'zhaojie', 'zhugo']) {
-    for (const editMode of Object.keys(limits)) {
+    for (const editMode of [undefined, 'fast', 'standard', 'detailed']) {
       const r = route('', {
         editMode,
         recovery: true,
@@ -319,17 +321,16 @@ test('reading progress after interruption retains reservations and exact usage w
     cacheDir: await make(t),
     key: ['turn', 'a'],
     signal: new AbortController().signal,
-    mode: 'fast',
     notify: () => {},
     records,
     ask: async (_name, _s, _d, limits) => {
-      assert.ok(limits.maxTokens <= 8000);
+      assert.ok(limits.maxTokens <= 16384);
       records.push({ answer: { usage: { input: 110, cacheRead: 890, output: 400 } } });
       return { trim: [] };
     },
   };
   const first = await speechBudget(args);
-  await assert.rejects(first.request('超'.repeat(12000), {}), /预算/);
+  await assert.rejects(first.request('超'.repeat(22000), {}), /预算/);
   assert.equal(records.length, 0);
   await first.request('test', {});
   const resumed = await speechBudget({
@@ -345,11 +346,12 @@ test('reading progress after interruption retains reservations and exact usage w
   await assert.rejects(resumed.request('', {}), /offline/);
   const retry = await speechBudget(args);
   assert.equal(retry.usage().partial, true);
+  await retry.request('', {});
   await assert.rejects(retry.request('', {}), /预算/);
-  assert.equal(records.length, 1);
+  assert.equal(records.length, 2); // One interrupted reservation and two completed calls.
   let time = 0;
   const clock = await speechBudget({ ...args, key: ['turn', 'b'], now: () => time });
-  time = 90001;
+  time = 180001;
   assert.throws(() => clock.remaining(), /耗时/);
 });
 test('Flash records token usage even on truncation, honors model selection and does not persist prompt or key', async (t) => {

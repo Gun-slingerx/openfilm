@@ -59,7 +59,7 @@ async function localEdit(root, film, assets, plan) {
   }
   if ((await baseFor(root, film, assets)) !== base) throw Error('Caption changed. Refresh inspect-edit.');
   const { rev } = await commit(root, film.rev, value, pending);
-  if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
+  if (process.env.CUTFLOW_EDIT_LIMIT !== undefined) process.env.CUTFLOW_PLAN_APPLIED = '1';
   return { lines: ['Applied ' + rev, JSON.stringify(result)] };
 }
 
@@ -544,7 +544,6 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (!film.value) throw Error(film.problems.join('\n'));
     const assets = media(root);
     if(!plan?.local) assets.originals = await originalsOf(root,film);
-    const mode = process.env.CUTFLOW_EDIT_MODE ?? 'standard';
     const fast = !!plan?.recipe || analyzeOnly || process.env.CUTFLOW_DEEPSEEK_EDIT === '1' || plan?.analysis !== undefined;
     if (!plan && !review) {
       if (!fast) return await context(root, film, assets);
@@ -558,12 +557,12 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     const errors = [];
     if (plan?.local) {
       if (Number(process.env.CUTFLOW_LOCAL_FAILURES) >= 2) throw Error('Two local attempts failed. Stop and report the conflict, do not rebuild the timeline.');
-      if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_OUTCOME = 'local-failed';
+      if (process.env.CUTFLOW_EDIT_LIMIT !== undefined) process.env.CUTFLOW_PLAN_OUTCOME = 'local-failed';
       const result = await localEdit(root, film, assets, plan);
-      if (process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_OUTCOME = plan.validateOnly ? 'validated' : 'applied';
+      if (process.env.CUTFLOW_EDIT_LIMIT !== undefined) process.env.CUTFLOW_PLAN_OUTCOME = plan.validateOnly ? 'validated' : 'applied';
       return result;
     }
-    if (plan?.recipe !== undefined) plan = await expandRecipe(plan, film.value.tracks, assets, sequence, mode);
+    if (plan?.recipe !== undefined) plan = await expandRecipe(plan, film.value.tracks, assets, sequence);
     if (plan?.validateOnly !== undefined && typeof plan.validateOnly !== 'boolean') throw Error('validateOnly must be boolean');
     if (plan && Object.keys(plan).some((k) => !['base', 'tracks', 'titles', 'checks', 'analysis', 'reviewed', 'validateOnly'].includes(k)))
       throw Error('Unexpected plan field');
@@ -580,7 +579,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
       if (!parsed.value || parsed.problems.length) throw Error('Preflight film.html: ' + parsed.problems.join(' '));
     }
     if (fast && plan) syncChecks(film.value, value, errors);
-    const limit = mode === 'fast' ? 1 : mode === 'detailed' ? 6 : 3;
+    const limit = 3;
     const report = await inspectPlan(value, pending, assets, review ?? plan?.checks ?? [], errors, fast);
     // Explicit review only draws requested moments. Patches use the changed cues even
     // when an unrelated long sentence occurs earlier in the film.
@@ -595,7 +594,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
       const selected = points.filter(Boolean).slice(0,limit);
       if (selected.length) report.ranges = windows(selected.map(c => (c.start+c.end)/2),report.duration);
     }
-    if (fast && !review && process.env.CUTFLOW_EDIT_MODE) {
+    if (fast && !review && process.env.CUTFLOW_EDIT_LIMIT !== undefined) {
       if (!plan?.checks?.length && !report.warnings.length && !plan?.tracks.every(edit => edit.patchCues || edit.patchGroups)) {
         const samples = Array.from({length:limit},(_,i) => round(report.duration*(i+.5)/limit));
         report.ranges = windows(samples,report.duration);
@@ -616,7 +615,7 @@ export async function editPlan({ plan, review, analyzeOnly }, { cwd: root, proje
     if (plan && !unchanged && effects.length) {
       await recordRoles(root,effects).catch(()=>lines.push('! Edit saved, sound classification failed.'));
     }
-    if (plan && !unchanged && process.env.CUTFLOW_EDIT_MODE) process.env.CUTFLOW_PLAN_APPLIED = '1';
+    if (plan && !unchanged && process.env.CUTFLOW_EDIT_LIMIT !== undefined) process.env.CUTFLOW_PLAN_APPLIED = '1';
     lines.push((unchanged ? 'Unchanged ' : plan ? 'Applied ' : 'Review ') + rev + ' · ' + report.duration + 's', ...report.warnings);
     if (summaries.length) lines.push('Caption groups: ' + JSON.stringify(summaries));
     if (fast && plan && !plan.titles) {

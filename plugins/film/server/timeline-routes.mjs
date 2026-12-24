@@ -1,5 +1,5 @@
 // @ts-check
-import { attachDelivery, retireEmptyTimeline, conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
+import { reserveTimelineIndex, attachDelivery, retireEmptyTimeline, conversationTimeline, conversationIndex, requireGroup, selectTimeline, readTimelines, createTimeline, updateTimeline, readTimeline, editTimeline, timelineRoot, timelineOwner, updateTimelineSettings } from './timelines.mjs';
 import { openProject } from 'openfilm/plugin-server';
 import { readProjectSettings } from './project-settings.mjs';
 import { createHash } from 'node:crypto';
@@ -17,6 +17,12 @@ export function timelineRoutes(studio, busy = () => null) {
     return owner.root;
   };
   return {
+    'POST /projects/:project/recycle-index': async ({ params, req }) => {
+      const { release } = await studio.readJson(req);
+      const owner = await scope(params.project);
+      if (!release && busy(params.project)) throw new studio.HttpError(409, 'Project busy');
+      return reserveTimelineIndex(owner.root, release);
+    },
     'POST /projects/:project/prepare-import': async ({params,req}) => {
       const owner = await scope(params.project);
       const current = (await readTimelines(owner.root)).timelines.find(item => item.id === owner.id && !item.deleted);

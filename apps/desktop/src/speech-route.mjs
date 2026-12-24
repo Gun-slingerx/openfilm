@@ -7,12 +7,6 @@ export const speechProfiles = {
   'mago-nongji-koubo': { name: '马哥', style: 'assets/captions.vtt', packaging: 'groups' },
   'zhaojie-nongji-koubo': { name: '赵姐', style: 'captions.vtt', packaging: 'titles' },
 };
-export const limits = {
-  fast: { maxRequests: 2, maxInput: 30000, maxOutput: 8000, checks: 1, repairs: 1, maxMs: 90000 },
-  standard: { maxRequests: 3, maxInput: 60000, maxOutput: 20000, checks: 3, repairs: 1, maxMs: 180000 },
-  detailed: { maxRequests: 5, maxInput: 150000, maxOutput: 40000, checks: 6, repairs: 2, maxMs: 300000 },
-};
-
 const stepTag = new RegExp('skill\\s*[“"「](?:local-)?(' + referenceIds.join('|') + ')[”"」]', 'gi');
 const skillPattern = /(?:skill\s*)?[“"'「]?(?:local-)?([\w-]+-koubo)[”"'」]?/gi;
 
@@ -36,7 +30,7 @@ export function speechCandidate(meta, model, options) {
   const data = meta?.speech;
   if (options) model = options.find((o) => o.id === 'model')?.currentValue ?? model;
   if (
-    !Object.hasOwn(limits, meta?.editMode) ||
+    meta?.agent !== 'deepseek' ||
     data?.folderBatch ||
     data?.hasReferences ||
     meta.handoff ||
@@ -73,7 +67,6 @@ export function speechCandidate(meta, model, options) {
     ...(presets.length ? { pack: resolvePack({ preset: presets[0] }) } : {}),
     effort,
     speakerHint,
-    mode: meta.editMode,
     resumeOnly: data?.engineResume,
     fixed: !!meta.fixedTarget,
     fixedId: data?.fixedTimelineId,

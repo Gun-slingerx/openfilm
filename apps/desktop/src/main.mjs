@@ -9,7 +9,8 @@
  * in the page (shell/bridge.ts); this process does what only the app can: the window, the agents, files on the disk,
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
-import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { recycleManager, trashChat } from './recycle.mjs';
+import { powerMonitor, BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { deliveryProject, openDeliveryConversation } from './workbench-project.mjs';
 import { createWorkbench } from './workbench.mjs';
 import { randomBytes } from 'node:crypto';
@@ -32,7 +33,7 @@ import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc, waitForAgentRecord } from './local-agents-ipc.mjs';
-import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
+import { loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
@@ -945,26 +946,24 @@ async function start() {
     saveState();
   });
   /* the chat's record of each project (in the project's .openfilm/chat and .openfilm/logs) and the app's own preferences */
-  async function removeConversation(dir, sessionId) {
-    const result = { ok: true, failed: [], trashed: [] };
-    const api = (await projectApi(dir)).replace('/api/projects/', '/api/plugins/film/projects/');
-    const status = await studioApi(api + '/retire-empty-conversation', 'POST', { conversation: sessionId });
-    if (status?.protected === false) return deleteConversation(dir, sessionId, path => shell.trashItem(path));
-    const before = readSessions(dir).sessions.find(s => s.id === sessionId);
-    if (before?.archived) {
-      await dialog.showMessageBox(win, { message: '这条对话包含工程数据，已保留在「已归档对话」中。' });
-      return { ...result, cancelled: true };
+  const recycleBusy = async () => Boolean(localAgents?.isBusy() ||
+    (await studioApi('/api/storage/activity')).busy ||
+    (await workbench('status')).busy);
+  async function withRecycleIndex(project, commit) {
+    const api = '/api/plugins/film/projects/' + encodeURIComponent(project.id) + '/recycle-index';
+    const hold = await studioApi(api, 'POST', {});
+    try {
+      if (!hold.token || hold.until < Date.now() + 30000) throw Error('时间线状态已变化，请重试');
+      return commit(hold.until);
+    } finally {
+      if (hold.token) await studioApi(api, 'POST', {release:hold.token}).catch(e=>log('recycle unlock: '+e.message+'\n'));
     }
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'question', message: '保留剪辑工程并移到已归档对话？',
-      detail: '检测到时间线内容、素材或历史记录。归档后可在项目的「已归档对话」中恢复，消息和工程都会保留。',
-      buttons: ['取消', '确认归档'], defaultId: 0, cancelId: 0,
-    });
-    if (response !== 1) return { ...result, cancelled: true };
-    const kept = readSessions(dir);
-    saveSessions(dir, { last: kept.last === sessionId ? null : kept.last,
-      sessions: kept.sessions.map(s => s.id === sessionId ? { ...s, archived: true } : s) });
-    return { ...result, archived: true };
+  }
+  async function removeConversation(dir, sessionId) {
+    if (await recycleBusy()) throw Error('正在制作或导出，请稍后再试');
+    const project = (await studioApi(ALL_PROJECTS)).projects.find(p => p.path === dir && !p.missing);
+    if (!project) throw Error('项目不可用');
+    return withRecycleIndex(project, () => trashChat(dir, sessionId));
   }
   registerChatIpc(ipcMain, {
     removeConversation,
@@ -1047,6 +1046,55 @@ async function start() {
       if (process.platform === 'darwin') app.focus({ steal: true });
     },
   });
+  const bin = recycleManager({
+    data: DATA,
+    catalog: async () => (await studioApi('/api/projects?all=1')).projects,
+    commit: withRecycleIndex,
+    busy: async (project, row) => {
+      if (await recycleBusy()) return true;
+      const tab = tabs?.byProject(project.id);
+      if (!tab || !row.ids.length || tab.projectId === project.id) return false;
+      const docs = (await studioApi(ALL_PROJECTS)).projects;
+      const active = docs.find(doc => doc.id === tab.projectId);
+      return !active || row.ids.includes(basename(active.path));
+    },
+    changed: (project, session) => {
+      if (session) announceDelivery(project, {...session, fromRecycle:true});
+      else toldChats(project.id);
+    },
+  });
+  tabHandle('desktop:recycle', async (_page, request) => {
+    if (!['list','restore','purge','settings','check'].includes(request.action)) throw Error('未知操作');
+    if (request.action === 'check') {
+      const {response} = await dialog.showMessageBox(win, {type:'warning', message:'清理所有已满 7 天的可删除项目？', buttons:['取消','清理到期项'],defaultId:0,cancelId:0});
+      if (response !== 1) return bin({action:'list'});
+    }
+    if (request.action === 'purge') {
+      if (!Array.isArray(request.keys) || !request.keys.length) throw Error('未选择项目');
+      const {response} = await dialog.showMessageBox(win, {type:'warning', message:'彻底删除选中的 '+request.keys.length+' 项？',
+        detail:'将清除可安全删除的对话记录和工程数据，操作无法撤销。原始素材及受保护文件会保留。',
+        buttons:['取消','彻底删除'],defaultId:0,cancelId:0});
+      if (response !== 1) return bin({action:'list'});
+    }
+    return bin(request);
+  });
+  let sweepTimer;
+  const sweep = async () => {
+    try {
+      const result = await bin({action:'sweep'});
+      if (result.notify && result.count && Notification.isSupported())
+        new Notification({title:'CutFlow 回收站',body:'已清理 '+result.count+' 项，到期的受保护内容将保留。'}).show();
+    } catch(e) { log('recycle: '+e.message+'\n'); }
+  };
+  const scheduleSweep = () => {
+    clearTimeout(sweepTimer);
+    sweepTimer=setTimeout(()=>{ void sweep(); scheduleSweep(); },6*3600_000);
+    sweepTimer.unref();
+  };
+  const firstSweep=setTimeout(()=>{void sweep();scheduleSweep();},60_000);
+  firstSweep.unref();
+  powerMonitor.on('resume',sweep);
+  app.once('will-quit',()=>{clearTimeout(firstSweep);clearTimeout(sweepTimer);powerMonitor.off('resume',sweep);});
   tabHandle('desktop:workbench', async (_self, command) => {
     if (command === 'browser') {
       await shell.openExternal('https://client.heisedelu.cn/studio');

@@ -557,7 +557,7 @@ async function executeBatch({
   notify = () => {},
 }) {
   if (!route) return null;
-  const { mode, profile } = route;
+  const { profile } = route;
   const config = speechProfiles[profile];
   let packConfig=resolvePack(route.pack ?? (config.preset?{preset:config.preset}:null));
   const list = JSON.parse(await cli('list-timelines'));
@@ -591,7 +591,6 @@ async function executeBatch({
     const budget = await speechBudget({
       cacheDir: turnId && cacheDir,
       key: [turnId, id],
-      mode,
       signal,
       records,
       ask: planning && advise
@@ -605,7 +604,7 @@ async function executeBatch({
     let saved = false,
       pack,
       submitted = false;
-    const row = { name, mode };
+    const row = { name };
     try {
       progress('核对目标时间线');
       const target = JSON.parse(await cli('bind-timeline', '--id', id));

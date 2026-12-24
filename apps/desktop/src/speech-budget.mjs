@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { limits } from './speech-route.mjs';
+
+// Per-timeline safety bounds, independent of model preferences.
+const cap = Object.freeze({ maxRequests: 3, maxInput: 60000, maxOutput: 20000, checks: 3, repairs: 1, maxMs: 180000 });
 
 export const digest = (data) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 
 // Only decision metadata, never a media file or a copy of the film. An interrupted
 // request is charged its reservation until the provider returns actual usage.
-export async function speechBudget({ cacheDir, key, mode, signal, records, ask, notify, name, route, now = Date.now }) {
-  const cap = limits[mode],
-    started = now();
+export async function speechBudget({ cacheDir, key, signal, records, ask, notify, name, route, now = Date.now }) {
+  const started = now();
   const file = cacheDir && join(cacheDir, digest(key) + '.json');
   const state = file
     ? await readFile(file, 'utf8').then(JSON.parse, (e) => {

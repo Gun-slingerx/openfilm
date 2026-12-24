@@ -64,8 +64,7 @@ const expand = (compiled) =>
     },
     main,
     assets,
-    null,
-    'fast'
+    null
   );
 
 function renderGroups(speech) {

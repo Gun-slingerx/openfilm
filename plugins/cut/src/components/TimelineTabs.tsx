@@ -67,7 +67,7 @@ export function TimelineTabs({ projectId, beforeLeave }: {
     const others = index.timelines.filter(x => !x.deleted && x.id !== entry.id);
     if (!others.length) throw new Error('至少保留一条时间线');
     if (timelineConversationBusy(entry, appHost?.conversations?.get())) throw new Error('该时间线所属对话仍有制作任务运行或等待，请先停止该对话的任务，再删除时间线');
-    if (!window.confirm(`删除“${entry.name}”？可在时间线管理中恢复；共享素材与对话会保留。`)) return;
+    if (!window.confirm(`删除“${entry.name}”？将移入回收站，7 天后可自动清理。可在时间线管理或储存管理中恢复，原始素材与对话保留。`)) return;
     let target = projectId;
     if (entry.id === index.active) {
       await beforeLeave();

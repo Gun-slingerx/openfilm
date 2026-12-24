@@ -390,6 +390,7 @@ export function createWorkbench({ dir, storage, agents = () => [{id:'codex', sta
     }
     return {
       enabled,
+      busy,
       status,
       autoPackage: session?.autoPackage === true,
       packageAI: selected(),

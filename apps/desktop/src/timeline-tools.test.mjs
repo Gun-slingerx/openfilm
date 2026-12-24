@@ -131,7 +131,7 @@ test('changing only subtitle contents is visible to verification', async t => {
 
 test('preparation is conversation scoped, cannot bind, and repair budgets are per target', async t => {
   const {broker,call,versions} = await fixture(t);
-  broker.begin({editMode:'fast',sessionId:'chat',turn:{document:{id:'doc1',path:path(1)}}});
+  broker.begin({agent:'deepseek',sessionId:'chat',turn:{document:{id:'doc1',path:path(1)}}});
   for (const ids of [[id(4)],[id(5)],[id(1),id(1)],[]]) await assert.rejects(call('prepare-timelines',{ids}));
   const batch = await call('prepare-timelines',{ids:[id(3),id(1)]});
   assert.deepEqual(batch.targets.map(v=>v.id),[id(3),id(1)]);
@@ -139,7 +139,7 @@ test('preparation is conversation scoped, cannot bind, and repair budgets are pe
   assert.equal(broker.target,undefined);
   await call('release',{lease:batch.lease});
   const {binding} = await call('bind-timeline',{id:id(1)});
-  for (const limit of [false,false,true]) {
+  for (const limit of [false,false,false,true]) {
     const job = await call('acquire',{binding,command:'edit-plan'});
     assert.equal(job.limit,limit);
     await call('release',{lease:job.lease,applied:!limit});

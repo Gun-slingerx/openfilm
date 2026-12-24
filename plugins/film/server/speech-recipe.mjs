@@ -11,7 +11,7 @@ function requireValue(ok, message) {
   if (!ok) throw Error('recipe: ' + message);
 }
 
-export async function expandRecipe(plan, rows, assets, sequence, mode) {
+export async function expandRecipe(plan, rows, assets, sequence) {
   const { recipe: r, ...rest } = plan;
   requireValue(r && typeof r === 'object' && !Array.isArray(r) && !plan.tracks, 'choose recipe or tracks');
   for (const key of Object.keys(r))
@@ -114,7 +114,7 @@ export async function expandRecipe(plan, rows, assets, sequence, mode) {
     if (r.styles) speech.styles = r.styles;
     if (r.regions) speech.regions = r.regions;
     if (r.picks !== undefined || r.pack)
-      speech.autoGroups = { ...(r.pack ? {pack:r.pack} : {}), profile: r.profile ?? 'speech', picks: r.picks ?? [], picksOnly: mode === 'fast' };
+      speech.autoGroups = { ...(r.pack ? {pack:r.pack} : {}), profile: r.profile ?? 'speech', picks: r.picks ?? [], picksOnly: false };
     tracks.push(speech);
   } else
     requireValue(

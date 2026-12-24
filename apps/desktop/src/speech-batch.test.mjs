@@ -42,10 +42,10 @@ test('reject crossing speech, invalid edits and loss of an untranscribed demonst
     /protected/
   );
 });
-test('only run on matching skill, mode and official model', () => {
+test('only run on matching skill, agent and official model', () => {
   const meta = {
     prompt: 'skill “local-zhaojie-nongji-koubo” 剪辑时间线01 和 02',
-    editMode: 'standard',
+    agent: 'deepseek',
     turn: { localAgent: { model: 'DeepSeek V4.1-Flash-1214 · High' } },
   };
   const model = '["deepseek-official","deepseek-flash"]';

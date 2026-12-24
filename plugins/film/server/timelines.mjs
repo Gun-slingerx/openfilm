@@ -16,14 +16,32 @@ import { clearPreviews } from './preview-cache.mjs';
 export const DEFAULT_TIMELINE = 'main';
 const INDEX = '.openfilm/timelines.json';
 const ID = /^(main|tl-[a-f0-9]{32})$/;
-/** @typedef {{ id: string, name: string, deleted?: boolean, conversation?: string, current?: boolean }} Timeline */
+/** @typedef {{ id: string, name: string, deleted?: boolean, deletedAt?: number, purging?: boolean, conversation?: string, current?: boolean }} Timeline */
 /** @typedef {{ version: 1, revision: number, timelines: Timeline[] }} TimelineIndex */
 /** @type {Map<string, Promise<unknown>>} */
 const turns = new Map();
 
+// Desktop commits recycle changes in a different process. Only reserve the
+// index during the final write, never while measuring or hashing media.
+/** @type {Map<string,{token:string,until:number}>} */
+const reserved = new Map();
+/** @param {string} root @param {string | undefined} [release] */
+export function reserveTimelineIndex(root, release) {
+  const key = resolve(root);
+  if (release !== undefined) {
+    if (reserved.get(key)?.token === release) reserved.delete(key);
+    return { released: true };
+  }
+  if (turns.has(key) || (reserved.get(key)?.until ?? 0) > Date.now()) throw new HttpError(409, '时间线正在保存，请稍后重试');
+  const hold = { token: randomUUID(), until: Date.now() + 60_000 };
+  reserved.set(key, hold);
+  return hold;
+}
+
 /** @template T @param {string} root @param {() => Promise<T>} run */
 function serial(root, run) {
   const key = resolve(root);
+  if ((reserved.get(key)?.until ?? 0) > Date.now()) return Promise.reject(new HttpError(409, '回收站正在更新，请稍后重试'));
   const next = (turns.get(key) ?? Promise.resolve()).then(run);
   const done = next.catch(() => {});
   turns.set(key, done);
@@ -302,7 +320,11 @@ export function updateTimeline(/** @type {string} */ root, /** @type {string} */
     const entry = entryOf(index, id, true);
     if (ask.deleted !== undefined && typeof ask.deleted !== 'boolean') throw new HttpError(400, 'deleted must be boolean');
     if (ask.deleted && !entry.deleted && conversationIndex(index, id).timelines.filter((item) => !item.deleted).length === 1) throw new HttpError(409, 'Keep at least one timeline');
+    if (entry.purging) throw new HttpError(409, '正在清理，暂不可操作');
+    if (ask.deleted && entry.conversation?.startsWith('order-')) throw new HttpError(409, '工作台订单受保护');
     const changed = { ...entry, ...(ask.name !== undefined ? { name: validName(ask.name) } : {}), ...(ask.deleted !== undefined ? { deleted: ask.deleted } : {}) };
+    if (ask.deleted === true && !entry.deleted) changed.deletedAt = Date.now();
+    if (ask.deleted === false) delete changed.deletedAt;
     const next = { ...index, revision: index.revision + 1, timelines: index.timelines.map((item) => item.id === id ? changed : item) };
     await saveIndex(root, next);
     if (ask.deleted === true) clearPreviews(id === DEFAULT_TIMELINE ? root : await safe(root, timelineFolder(id)));

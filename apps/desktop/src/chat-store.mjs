@@ -93,12 +93,13 @@ export function readSessions(project) {
 /** The project's conversations and finished turns, as the chat shows them. */
 export function loadChat(project) {
   const dir = chatDir(project);
+  const hidden = new Set((readJson(join(dir,'sessions.json'), {})?.recycled ?? []).map(r=>r.session.id));
   const turns = [];
   let names = [];
   try { names = readdirSync(join(dir, 'turns')).filter((n) => n.endsWith('.json')); } catch { /* none yet */ }
   for (const name of names) {
     const entry = readJson(join(dir, 'turns', name), null);
-    if (entry?.turn?.id && Array.isArray(entry.items)) turns.push(entry);
+    if (entry?.turn?.id && !hidden.has(entry.turn.sessionId) && Array.isArray(entry.items)) turns.push(entry);
   }
   turns.sort((a, b) => String(a.turn.createdAt).localeCompare(String(b.turn.createdAt)));
   return { ...readSessions(project), turns };
@@ -107,7 +108,17 @@ export function loadChat(project) {
 export function saveSessions(project, { sessions, last }) {
   const dir = chatDir(project);
   mkdirSync(dir, { recursive: true });
-  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
+  const file = join(dir,'sessions.json');
+  const previous = existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : {};
+  const hidden = new Set((previous.recycled ?? []).map(r=>r.session.id));
+  if (Array.isArray(sessions)) sessions=sessions.filter(s=>!hidden.has(s.id));
+  if (Array.isArray(sessions) && previous.restoredIds?.length) {
+    const known = new Set(sessions.map(s => s.id));
+    const missing = previous.sessions.filter(s => previous.restoredIds.includes(s.id) && !known.has(s.id));
+    sessions = [...missing, ...sessions];
+  }
+  if (hidden.has(last)) last=null;
+  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ ...previous, version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
 }
 
 export function saveTurn(project, entry) {

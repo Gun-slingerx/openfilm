@@ -19,6 +19,7 @@ import { useT, useLanguage } from '@/i18n';
 import { api, type ProjectUsage, type StorageUsage, type StudioLocations } from '@/api';
 import { studioHost } from '@/lib/host';
 import { refreshSaved } from '@/lib/saved';
+import { RecycleBin } from './RecycleBin';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsItem, settingsError } from './ui';
 
@@ -335,6 +336,7 @@ export function StorageGroup({ titled = true }: { titled?: boolean }) {
           </div>
         );
       })()}
+      <RecycleBin refresh={() => { void api.storage(true).then(setUsage, () => {}); }} />
       {usage && <div className="my-3 rounded-xl border border-[var(--border)] p-4 text-[13px] text-[var(--text-muted)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <strong className="text-[14px] text-[var(--text)]">{zh ? '智能清理' : 'Smart cleanup'}</strong>

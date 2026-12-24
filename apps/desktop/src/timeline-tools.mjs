@@ -15,8 +15,8 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     idle();
     const lease = randomUUID();
     leases.set(lease, pid);
-    if (!turn.mode) return { cwd, lease };
-    const max = { fast: 1, standard: 2, detailed: 3 }[turn.mode];
+    if (!turn.deepseek) return { cwd, lease };
+    const maxRepairs = 2;
     const applied = turn.applied.get(cwd) ?? 0;
     const write = command === 'edit-plan';
     if (write && [...work.values()].some(job => job.turn === turn && job.cwd === cwd && job.write)) {
@@ -24,7 +24,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
       throw Error('请等待上一份剪辑方案完成。');
     }
     work.set(lease, { turn, cwd, command, write, start: Date.now() });
-    return { cwd, lease, mode: turn.mode, scope: turn.scope, localFailures: turn.localFailures.get(cwd) ?? 0, limit: applied >= 1 + max };
+    return { cwd, lease, scope: turn.scope, localFailures: turn.localFailures.get(cwd) ?? 0, limit: applied >= 1 + maxRepairs };
   }
   function idle() {
     // A cancelled CLI process may have died before its finally block ran.
@@ -40,7 +40,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
     const doc = meta?.turn?.document;
     work.clear();
     turn = {
-      mode: ['fast','standard','detailed'].includes(meta?.editMode) ? meta.editMode : null,
+      deepseek: meta?.agent === 'deepseek',
       scope: createHash('sha256').update(String(conversation)).digest('hex'), applied:new Map(), localFailures:new Map(),
       base: doc?.id && doc.path && resolve(doc.path) === resolve(cwd) && meta.sessionId === conversation
         ? '/api/plugins/film/projects/' + encodeURIComponent(doc.id) + '/timelines' : null,
@@ -82,7 +82,7 @@ export async function timelineTools({ studioApi, cwd, conversation, record = () 
       && (item.id === origin.id || (!t.fixed && item.conversation === conversation && origin.conversation === conversation)));
     check(t === turn, '编辑轮次已变更。');
     if (action === 'prepare-timelines') {
-      check(t.mode && !t.fixed && !t.binding && !binding && idle(), '请在绑定前预处理本对话的时间线。');
+      check(t.deepseek && !t.fixed && !t.binding && !binding && idle(), '请在绑定前预处理本对话的时间线。');
       check(Array.isArray(ids) && ids.length > 0 && ids.length <= 24 && new Set(ids).size === ids.length &&
         ids.every(key => choices.some(item => item.id === key)), '预处理目标重复、过多或不在本轮对话内。');
       const targets = ids.map(id => ({id,cwd:folder(id)}));

@@ -828,7 +828,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the room every project takes, and what of it can be cleared (storage.mjs); a POST clears one project's cache
        (`id`) or every project's, and says how much came back. What a render reads back is left in a project where
        an export or an agent is at work */
-    if (parts[0] === 'storage' && parts.length === 1 && req.method === 'GET') return json(res, 200, await storage());
+    if (parts[0] === 'storage' && parts[1] === 'activity' && req.method === 'GET')
+      return json(res, 200, { busy: sharesRunning() || await storageBusy() });
+    if (parts[0] === 'storage' && parts.length === 1 && req.method === 'GET') return json(res, 200, await storage({ fresh: url.searchParams.get('fresh') === '1' }));
     if (parts[0] === 'storage' && parts.length === 2 && req.method === 'POST') {
       if (parts[1] === 'policy') {
         const { enabled } = /** @type {{enabled?:unknown}} */ (await readJson(req));
