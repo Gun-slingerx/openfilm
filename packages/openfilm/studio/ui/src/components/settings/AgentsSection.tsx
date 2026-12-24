@@ -119,6 +119,41 @@ function UsageBar({ window: w }: { window: HostAgentUsage['windows'][number] }) 
   );
 }
 
+function AutoPackageSetting() {
+  type Status = { account?: string; autoPackage: boolean };
+  const bridge = (window as unknown as { openfilmNative?: {
+    workbench?: (command: 'status' | 'package-on' | 'package-off') => Promise<Status>
+  } }).openfilmNative?.workbench;
+  const [info, setInfo] = React.useState<Status>();
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    if (!bridge) return;
+    let active = true;
+    void bridge('status').then(value => { if (active) setInfo(value); },
+      () => { if (active) setError('读取失败，请重新打开设置。'); });
+    return () => { active = false; };
+  }, [bridge]);
+  if (!bridge) return null;
+  async function change(on: boolean) {
+    if (!bridge || saving) return;
+    setSaving(true);
+    try {
+      setInfo(await bridge(on ? 'package-on' : 'package-off'));
+      setError('');
+    } catch {
+      setError('保存失败，请检查工作台链接后重试。');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <SettingsGroup title="工作台 · 剪辑交付" footnote={error || (info && !info.account ? '请先在设置 → 开发者 → 剪辑交付中链接工作台。' : undefined)}>
+    <SettingsItem title="AI 自动包装" description="开启后，绑定技能的新订单会调用本机 Codex，可能消耗模型额度。关闭后仅接基础剪辑。"
+      control={<SettingsSwitch label="AI 自动包装" checked={info?.autoPackage === true}
+        disabled={!info?.account || saving} onChange={on => void change(on)} />} />
+  </SettingsGroup>;
+}
+
 export function AgentsSection() {
   const t = useT();
   const agents = useHostAgents();
@@ -443,6 +478,7 @@ export function AgentsSection() {
   const openfilmAgent = byId('openfilm');
   return (
     <SettingsPage note={t('settings.agents.intro')}>
+      <AutoPackageSetting />
       <div className="mb-3 flex justify-end gap-2">
         {host.checkUpdates ? <SettingsButton variant="quiet" disabled={checkingUpdates} aria-busy={checkingUpdates} onClick={() => void checkUpdates()}>
           <RefreshCw size={15} className={checkingUpdates ? 'animate-spin' : ''} />{t('settings.agents.updates.checkAll')}

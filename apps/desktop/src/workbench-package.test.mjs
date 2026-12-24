@@ -52,7 +52,7 @@ for(const mode of ['success','unchanged','declined','old-server']){
     t.after(()=>rm(dir,{recursive:true,force:true}));
     const {privateKey}=generateKeyPairSync('ed25519');
     await writeFile(join(dir,'workbench-key.bin'),JSON.stringify({
-      enabled:true,account:'test',secret:privateKey.export({type:'pkcs8',format:'pem'})
+      enabled:true,autoPackage:mode!=='declined',account:'test',secret:privateKey.export({type:'pkcs8',format:'pem'})
     }));
     const env={...process.env,OPENFILM_SKILLS:dir+'/Skills',OPENFILM_SHARED_HOME:dir};
     await mkdir(dir+'/Skills/voice',{recursive:true});
@@ -96,7 +96,7 @@ for(const mode of ['success','unchanged','declined','old-server']){
       }
       close(){}
     }
-    createWorkbench({dir,env,Session,storage:{decryptString:b=>b.toString()},confirm:async()=>mode!=='declined',
+    createWorkbench({dir,env,Session,storage:{decryptString:b=>b.toString()},confirm:async()=>assert.fail('Unexpected prompt'),
       render:async(root,approved,signal,send)=>{
         events.push('render');
         const out=join(dir,'sample.mp4');

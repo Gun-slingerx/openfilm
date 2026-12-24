@@ -71,7 +71,6 @@ async function upload(file, hash, call, signal) {
 }
 export function createWorkbench({ dir, storage, confirm, openOrder, prepareProject, Session, render, env = process.env }) {
   const file = join(dir, 'workbench-key.bin');
-  let autoPackage;
   let catalog = [], catalogAt = 0;
   let session,
     enabled = false,
@@ -80,9 +79,10 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     controller,
     last = 0,
     chain = Promise.resolve();
-  const save = () => {
-    writeFileSync(file + '.tmp', storage.encryptString(JSON.stringify({ ...session, enabled })), { mode: 0o600 });
+  const save = (autoPackage = session.autoPackage === true) => {
+    writeFileSync(file + '.tmp', storage.encryptString(JSON.stringify({ ...session, enabled, autoPackage })), { mode: 0o600 });
     renameSync(file + '.tmp', file);
+    session.autoPackage = autoPackage;
   };
   const stop = () => {
     enabled = false;
@@ -109,7 +109,7 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     chain = request.catch(() => {});
     return request;
   };
-  async function work({ job, notes, companyName }, signal) {
+  async function work({ job, notes, companyName }, signal, autoPackage) {
     if (!/^[a-f0-9]{32}$/.test(job.project)) throw Error('project');
     const root = join(dir, 'Delivery', job.project);
     const call = (action, payload = {}) => api(action, { id: job.id, attempt: job.attempt, ...payload });
@@ -133,7 +133,7 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
         if (job.style.skill) {
           failure = 'SERVER_UPDATE · 请先升级工作台，已阻止未校验的包装任务';
           if (job.packageProtocol !== 1) throw Error('protocol');
-          failure = 'AI_DISABLED · 本机未启用自动包装，请重启并确认授权';
+          failure = 'AI_DISABLED · 本机未启用自动包装，请在设置 → 智能体中开启 AI 自动包装';
           if (!autoPackage) throw Error('disabled');
           await bindDeliverySkill(root, job.style.skill, env);
         }
@@ -283,16 +283,13 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
         catalog = deliverySkills(env);
         catalogAt = Date.now();
       }
-      if (catalog.length && autoPackage === undefined && confirm) {
-        autoPackage = await confirm('本次运行启用 AI 自动包装？',
-          '绑定 Skill 的新订单会自动调用本机 Codex 处理素材，可能消耗模型额度。取消后仅接基础剪辑，重启可重新选择。');
-        if (!enabled) return;
-      }
-      const res = await api('poll', { skills: catalog, autoPackage: autoPackage === true });
+      // Keep the permission snapshot for the order accepted by this poll.
+      const autoPackage = session.autoPackage === true;
+      const res = await api('poll', { skills: catalog, autoPackage });
       if (!enabled) return;
       if (res.job) {
         status = '处理中 · ' + res.companyName + ' · ' + res.job.project.slice(0, 8);
-        await work(res, controller.signal);
+        await work(res, controller.signal, autoPackage);
       }
       status = '在线 · 等待任务';
     } catch (e) {
@@ -323,6 +320,10 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     }
   }
   return async (command) => {
+    if (command === 'package-on' || command === 'package-off') {
+      if (!session?.account) throw Error('请先链接工作台');
+      save(command === 'package-on');
+    }
     if (command === 'off') {
       stop();
       if (session?.account) {
@@ -363,6 +364,7 @@ export function createWorkbench({ dir, storage, confirm, openOrder, prepareProje
     return {
       enabled,
       status,
+      autoPackage: session?.autoPackage === true,
       linked: existsSync(file),
       account: session?.account,
       code: enabled ? session?.code : undefined,
